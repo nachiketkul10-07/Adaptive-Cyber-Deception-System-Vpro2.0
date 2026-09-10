@@ -1,0 +1,22 @@
+Metadata-Version: 2.4
+Name: adaptive-cyber-deception-system
+Version: 0.1.0
+Summary: Prototype implementation of the Adaptive Cyber Deception System Using AI.
+Requires-Python: >=3.12
+Requires-Dist: fastapi>=0.115
+Requires-Dist: uvicorn[standard]>=0.30
+Requires-Dist: sqlalchemy>=2.0
+Requires-Dist: psycopg[binary]>=3.2
+Requires-Dist: pydantic-settings>=2.6
+Requires-Dist: numpy>=2.0
+Requires-Dist: pandas>=2.2
+Requires-Dist: scikit-learn>=1.5
+Requires-Dist: openpyxl>=3.1
+Requires-Dist: python-docx>=1.1
+Requires-Dist: pypdf>=5.0
+Requires-Dist: reportlab>=4.2
+Requires-Dist: python-multipart>=0.0.9
+Requires-Dist: PyJWT>=2.9
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0; extra == "dev"
+Requires-Dist: httpx>=0.27; extra == "dev"
