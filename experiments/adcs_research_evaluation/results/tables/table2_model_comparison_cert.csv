@@ -1,0 +1,4 @@
+Model,TP,FP,TN,FN,Total,Accuracy,Precision,Recall,Specificity,F1_Score,FPR,FNR,Balanced_Accuracy,ROC_AUC,PR_AUC,Safe_Containment_Rate
+Model_A_Fixed_Threshold,57,0,900,243,1200,0.7975,1.0,0.19,1.0,0.3193,0.0,0.81,0.595,0.9946,0.9947,19.0
+Model_B_ADCS_No_IF,294,0,900,6,1200,0.995,1.0,0.98,1.0,0.9899,0.0,0.02,0.99,0.9983,0.9971,98.0
+Model_C_Full_ADCS,294,0,900,6,1200,0.995,1.0,0.98,1.0,0.9899,0.0,0.02,0.99,0.9983,0.9971,98.0

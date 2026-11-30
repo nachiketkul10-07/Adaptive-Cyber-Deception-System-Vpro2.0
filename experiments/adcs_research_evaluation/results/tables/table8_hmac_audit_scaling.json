@@ -1,0 +1,104 @@
+{
+  "security_attack_suite": {
+    "test1_valid_chain": {
+      "passed": true,
+      "detected": true,
+      "details": "Intact chain verified"
+    },
+    "test2_record_modification": {
+      "tamper_detected": true,
+      "failed_at_index": 42,
+      "error": "HMAC signature mismatch at index 42",
+      "passed": true
+    },
+    "test3_record_deletion": {
+      "tamper_detected": true,
+      "failed_at_index": 15,
+      "error": "Broken link at index 15: expected prev_hash d65814925b9e..., got fdb47d1aa37b...",
+      "passed": true
+    },
+    "test4_record_reordering": {
+      "tamper_detected": true,
+      "failed_at_index": 20,
+      "error": "Broken link at index 20: expected prev_hash 09ac3d8271f8..., got 14a23635d530...",
+      "passed": true
+    },
+    "test5_historical_truncation": {
+      "tamper_detected": true,
+      "failed_at_index": 0,
+      "error": "Broken link at index 0: expected prev_hash 000000000000..., got 850ecf82864a...",
+      "passed": true
+    },
+    "test6_foreign_injection": {
+      "tamper_detected": true,
+      "failed_at_index": 50,
+      "error": "HMAC signature mismatch at index 50",
+      "passed": true
+    },
+    "test7_invalid_key": {
+      "tamper_detected": true,
+      "failed_at_index": 0,
+      "error": "HMAC signature mismatch at index 0",
+      "passed": true
+    },
+    "test8_null_key": {
+      "tamper_detected": true,
+      "failed_at_index": 0,
+      "error": "Verification key is missing or null",
+      "passed": true
+    },
+    "overall_security_suite_passed": true
+  },
+  "scaling_benchmark": {
+    "100_entries": {
+      "entry_count": 100,
+      "repetitions": 5,
+      "mean_verification_ms": 1.437,
+      "median_verification_ms": 0.97,
+      "p95_verification_ms": 4.114,
+      "throughput_entries_per_sec": 69593.3,
+      "integrity_valid": true
+    },
+    "500_entries": {
+      "entry_count": 500,
+      "repetitions": 5,
+      "mean_verification_ms": 3.735,
+      "median_verification_ms": 3.611,
+      "p95_verification_ms": 4.916,
+      "throughput_entries_per_sec": 133874.5,
+      "integrity_valid": true
+    },
+    "1000_entries": {
+      "entry_count": 1000,
+      "repetitions": 5,
+      "mean_verification_ms": 11.187,
+      "median_verification_ms": 9.805,
+      "p95_verification_ms": 17.623,
+      "throughput_entries_per_sec": 89390.6,
+      "integrity_valid": true
+    },
+    "5000_entries": {
+      "entry_count": 5000,
+      "repetitions": 5,
+      "mean_verification_ms": 38.339,
+      "median_verification_ms": 37.657,
+      "p95_verification_ms": 45.794,
+      "throughput_entries_per_sec": 130414.2,
+      "integrity_valid": true
+    },
+    "10000_entries": {
+      "entry_count": 10000,
+      "repetitions": 5,
+      "mean_verification_ms": 73.939,
+      "median_verification_ms": 72.314,
+      "p95_verification_ms": 82.702,
+      "throughput_entries_per_sec": 135246.6,
+      "integrity_valid": true
+    }
+  },
+  "trust_assumptions": {
+    "key_management": "HMAC secret key must be stored in secure root/KMS/HSM storage.",
+    "tamper_evidence_scope": "Guarantees mathematical tamper-evidence (detection of mutation/deletion/truncation), not physical write-prevention.",
+    "checkpointing": "Periodic external publishing of chain head hashes prevents unmonitored historical truncation."
+  }
+}

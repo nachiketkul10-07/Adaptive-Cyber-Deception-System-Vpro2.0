@@ -1,0 +1,170 @@
+{
+  "Model_A_Fixed_Threshold": {
+    "TP": 100,
+    "FP": 0,
+    "TN": 900,
+    "FN": 200,
+    "Total": 1200,
+    "Accuracy": 0.8333,
+    "Precision": 1.0,
+    "Recall": 0.3333,
+    "Specificity": 1.0,
+    "F1_Score": 0.5,
+    "FPR": 0.0,
+    "FNR": 0.6667,
+    "Balanced_Accuracy": 0.6667,
+    "ROC_AUC": 0.943,
+    "PR_AUC": 0.889,
+    "Safe_Containment_Rate": 33.33,
+    "Behavioral_Containment_Rate": 16.67,
+    "Static_Authorization_Rate": 16.67,
+    "Bootstrap_95CI": {
+      "F1_Score_CI": [
+        0.4343,
+        0.5611
+      ],
+      "Accuracy_CI": [
+        0.8108,
+        0.855
+      ],
+      "Recall_CI": [
+        0.2774,
+        0.3899
+      ],
+      "FPR_CI": [
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "Model_B_ADCS_No_IF": {
+    "TP": 250,
+    "FP": 302,
+    "TN": 598,
+    "FN": 50,
+    "Total": 1200,
+    "Accuracy": 0.7067,
+    "Precision": 0.4529,
+    "Recall": 0.8333,
+    "Specificity": 0.6644,
+    "F1_Score": 0.5869,
+    "FPR": 0.3356,
+    "FNR": 0.1667,
+    "Balanced_Accuracy": 0.7489,
+    "ROC_AUC": 0.9855,
+    "PR_AUC": 0.9692,
+    "Safe_Containment_Rate": 83.33,
+    "Behavioral_Containment_Rate": 66.67,
+    "Static_Authorization_Rate": 16.67,
+    "Bootstrap_95CI": {
+      "F1_Score_CI": [
+        0.5454,
+        0.6244
+      ],
+      "Accuracy_CI": [
+        0.6808,
+        0.7325
+      ],
+      "Recall_CI": [
+        0.7916,
+        0.8742
+      ],
+      "FPR_CI": [
+        0.3048,
+        0.3653
+      ]
+    }
+  },
+  "Model_C_Full_ADCS": {
+    "TP": 256,
+    "FP": 105,
+    "TN": 795,
+    "FN": 44,
+    "Total": 1200,
+    "Accuracy": 0.8758,
+    "Precision": 0.7091,
+    "Recall": 0.8533,
+    "Specificity": 0.8833,
+    "F1_Score": 0.7746,
+    "FPR": 0.1167,
+    "FNR": 0.1467,
+    "Balanced_Accuracy": 0.8683,
+    "ROC_AUC": 0.9756,
+    "PR_AUC": 0.951,
+    "Safe_Containment_Rate": 85.33,
+    "Behavioral_Containment_Rate": 68.67,
+    "Static_Authorization_Rate": 16.67,
+    "Bootstrap_95CI": {
+      "F1_Score_CI": [
+        0.7375,
+        0.8061
+      ],
+      "Accuracy_CI": [
+        0.8558,
+        0.8933
+      ],
+      "Recall_CI": [
+        0.8131,
+        0.8919
+      ],
+      "FPR_CI": [
+        0.0978,
+        0.1376
+      ]
+    },
+    "McNemar_vs_Model_A": {
+      "statistic": 9.5785,
+      "p_value": 0.001968644600676263,
+      "b": 105,
+      "c": 156,
+      "both_correct": 895,
+      "both_incorrect": 44,
+      "test_type": "McNemar Chi-Square (Edwards corrected)",
+      "statistically_significant_005": true,
+      "statistically_significant_001": true
+    },
+    "McNemar_vs_Model_B": {
+      "statistic": 201.0049,
+      "p_value": 1e-16,
+      "b": 0,
+      "c": 203,
+      "both_correct": 848,
+      "both_incorrect": 149,
+      "test_type": "McNemar Chi-Square (Edwards corrected)",
+      "statistically_significant_005": true,
+      "statistically_significant_001": true
+    },
+    "McNemar_vs_Model_D_Trust_Ablation": {
+      "statistic": 38.2045,
+      "p_value": 6.370385309896191e-10,
+      "b": 43,
+      "c": 1,
+      "both_correct": 1050,
+      "both_incorrect": 106,
+      "test_type": "McNemar Chi-Square (Edwards corrected)",
+      "statistically_significant_005": true,
+      "statistically_significant_001": true
+    },
+    "Exact_FP_Relative_Reduction_vs_Model_B_pct": 65.23
+  },
+  "Model_D_ADCS_No_Trust": {
+    "TP": 299,
+    "FP": 106,
+    "TN": 794,
+    "FN": 1,
+    "Total": 1200,
+    "Accuracy": 0.9108,
+    "Precision": 0.7383,
+    "Recall": 0.9967,
+    "Specificity": 0.8822,
+    "F1_Score": 0.8482,
+    "FPR": 0.1178,
+    "FNR": 0.0033,
+    "Balanced_Accuracy": 0.9394,
+    "ROC_AUC": 0.9829,
+    "PR_AUC": 0.9654,
+    "Safe_Containment_Rate": 99.67,
+    "Behavioral_Containment_Rate": 83.0,
+    "Static_Authorization_Rate": 16.67
+  }
+}

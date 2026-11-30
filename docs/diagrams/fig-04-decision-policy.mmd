@@ -1,0 +1,22 @@
+%% FIG. 4 — Current decision policy precedence and bounded random band
+flowchart TD
+    INPUT[Effective risk, features, trust, persisted thresholds] --> HIGH{Effective risk >= high threshold?}
+    HIGH -->|Yes| DECOY[DECOY: high effective risk]
+    HIGH -->|No| DEVAN{Sensitivity 0.80 or higher, unfamiliar device, suspicious anomaly?}
+    DEVAN -->|Yes| DECOY
+    DEVAN -->|No| ANOM{Sensitivity 0.80 or higher and high anomaly cutoff reached?}
+    ANOM -->|Yes| DECOY
+    ANOM -->|No| REPEAT{Sensitivity 0.80 or higher and frequency 0.80 band reached?}
+    REPEAT -->|Yes| DECOY
+    REPEAT -->|No| FIRST{Sensitivity >= 0.80 and first access to this resource?}
+    FIRST -->|Yes| MOD[MODIFIED: sensitive first-access safeguard]
+    FIRST -->|No| CONTEXT{Sensitive file with available suspicious context?}
+    CONTEXT -->|Yes| MOD
+    CONTEXT -->|No| TIER{Baseline risk tier}
+    TIER -->|LOW| ORIGINAL[ORIGINAL: exact source bytes]
+    TIER -->|HIGH| DECOY
+    TIER -->|MODERATE| RANDOM[One bounded random draw; decoy probability rises to at most 20%]
+    RANDOM -->|Draw selects decoy| DECOY
+    RANDOM -->|Otherwise| MOD
+    SETTINGS[(SQLite system settings)] --> INPUT
+    NOTE[Randomization applies only to the generic moderate-risk fallback; all requests still receive fresh evaluation.] -.-> RANDOM

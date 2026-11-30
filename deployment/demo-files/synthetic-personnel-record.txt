@@ -1,0 +1,6 @@
+ADCS synthetic demonstration record
+Record ID: DEMO-1042
+Name: Avery Example
+Department: Human Resources
+Annual salary: 78000
+Classification: confidential

@@ -1,0 +1,121 @@
+import { apiRequest, apiRequestRaw } from "@/api/client";
+import type {
+  AccessEvent,
+  AlertStatusHistoryEntry,
+  ProtectedFile,
+  SecurityAlert,
+  SystemStats,
+  SystemUser,
+  TraceCheckResult,
+  TrustRecord,
+  FileAccessHeaders,
+  AuditEntry,
+  TraceRecord,
+  UserCreateInput,
+  UserUpdateInput,
+  AnalystFeedbackType,
+  FeedbackRecord,
+  LoginLocation,
+} from "@/types/api";
+
+export const usersApi = {
+  list: () => apiRequest<{ count: number; users: SystemUser[] }>("/users"),
+  loginLocations: () => apiRequest<{ count: number; locations: LoginLocation[] }>("/users/login-locations"),
+  get: (id: number) => apiRequest<{ user: SystemUser }>(`/users/${id}`),
+  create: (input: UserCreateInput) =>
+    apiRequest<{ message: string; username: string; user_id: string; temporary_password?: string; mfa_secret?: string; mfa_provisioning_uri?: string }>("/users", { method: "POST", body: input }),
+  update: (id: number, input: UserUpdateInput) =>
+    apiRequest<{ message: string; user_id: number }>(`/users/${id}`, { method: "PATCH", body: input }),
+  disable: (id: number) => apiRequest<{ message: string; user_id: number }>(`/users/${id}/disable`, { method: "POST" }),
+  enable: (id: number) => apiRequest<{ message: string; user_id: number }>(`/users/${id}/enable`, { method: "POST" }),
+  resetPassword: (id: number) => apiRequest<{ message: string; temporary_password: string }>(`/users/${id}/reset-password`, { method: "POST" }),
+  resetMfa: (id: number) => apiRequest<{ message: string }>(`/users/${id}/reset-mfa`, { method: "POST" }),
+};
+
+export const filesApi = {
+  list: () => apiRequest<{ count: number; files: ProtectedFile[] }>("/files"),
+  get: (id: number) => apiRequest<{ file: ProtectedFile }>(`/files/${id}`),
+  create: (input: Partial<ProtectedFile> & { filename: string; owner_department: string; sensitivity: number; file_type: string }) =>
+    apiRequest<{ message: string; filename: string; resource_id: string }>("/files", { method: "POST", body: input }),
+  update: (id: number, input: Partial<ProtectedFile>) =>
+    apiRequest<{ message: string; file_id: number }>(`/files/${id}`, { method: "PATCH", body: input }),
+  delete: (id: number) => apiRequest<{ message: string; file_id: number }>(`/files/${id}`, { method: "DELETE" }),
+};
+
+export const alertsApi = {
+  list: () => apiRequest<{ count: number; alerts: SecurityAlert[] }>("/alerts"),
+  history: (id: number) => apiRequest<{
+    alert_id: number;
+    count: number;
+    history: AlertStatusHistoryEntry[];
+    integrity_verified: boolean;
+  }>(`/alerts/${id}/history`),
+  updateStatus: (id: number, status: SecurityAlert["status"]) =>
+    apiRequest<SecurityAlert>(`/alerts/${id}`, { method: "PATCH", body: { status } }),
+};
+
+export const trustApi = {
+  list: () => apiRequest<{ count: number; trust: TrustRecord[] }>("/trust"),
+};
+
+export const feedbackApi = {
+  list: () => apiRequest<{ count: number; feedback: FeedbackRecord[] }>("/feedback"),
+  submit: (input: { event_id: number; username: string; feedback_type: AnalystFeedbackType; trace_id?: string; details?: string }) =>
+    apiRequest<{ message: string; feedback: { feedback_id: number; username: string; feedback_type: AnalystFeedbackType; old_trust: number; new_trust: number } }>("/feedback", { method: "POST", body: input }),
+};
+
+export const accessEventsApi = {
+  list: () => apiRequest<{ count: number; events: AccessEvent[] }>("/access-events"),
+};
+
+export const statsApi = {
+  get: () => apiRequest<SystemStats>("/stats"),
+};
+
+export const traceApi = {
+  list: () => apiRequest<{ count: number; traces: TraceRecord[] }>("/traces"),
+  check: (content: string) => apiRequest<TraceCheckResult>("/trace/check", { method: "POST", body: { content } }),
+};
+
+export const settingsApi = {
+  get: () => apiRequest<{ settings: Record<string, { value: string; category: string }> }>("/settings"),
+  update: (settings: Record<string, { value: string; category: string } | string>) =>
+    apiRequest<{ settings: Record<string, { value: string; category: string }> }>("/settings", { method: "PATCH", body: { settings } }),
+};
+
+export const auditLogApi = {
+  list: (limit = 100, offset = 0) => apiRequest<{
+    count: number;
+    audit_log: AuditEntry[];
+    integrity: {
+      valid: boolean;
+      status: string;
+      checked: number;
+      first_invalid_id: number | null;
+      anchor?: string;
+    };
+  }>(`/audit-log?limit=${limit}&offset=${offset}`),
+};
+
+function parseHeaderNumber(res: Response, name: string): number {
+  const raw = res.headers.get(name);
+  return raw ? Number(raw) : 0;
+}
+
+export const fileAccessApi = {
+  async request(filename: string, username: string, device: string): Promise<{ blob: Blob; headers: FileAccessHeaders }> {
+    const res = await apiRequestRaw("/files/access", {
+      method: "POST",
+      body: { filename, username, device },
+    });
+    const headers: FileAccessHeaders = {
+      riskScore: parseHeaderNumber(res, "X-ADCS-Risk-Score"),
+      effectiveRisk: parseHeaderNumber(res, "X-ADCS-Effective-Risk"),
+      trust: parseHeaderNumber(res, "X-ADCS-Trust"),
+      riskLevel: (res.headers.get("X-ADCS-Risk-Level") as FileAccessHeaders["riskLevel"]) ?? "LOW",
+      responseMode: (res.headers.get("X-ADCS-Response-Mode") as FileAccessHeaders["responseMode"]) ?? "ORIGINAL",
+      traceId: res.headers.get("X-ADCS-Trace-ID") ?? undefined,
+    };
+    return { blob: await res.blob(), headers };
+  },
+};

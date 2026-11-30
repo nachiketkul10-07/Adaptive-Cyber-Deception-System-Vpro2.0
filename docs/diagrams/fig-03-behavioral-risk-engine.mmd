@@ -1,0 +1,31 @@
+%% FIG. 3 — Implemented behavior/context features and risk aggregation
+flowchart LR
+    REQUEST[Authorized access request] --> FE[FeatureEngine]
+    HISTORY[(Prior access-event snapshots)] --> FE
+    RESOURCE[Registered sensitivity and resource history] --> FE
+    ACCOUNT[Registered device/location labels] --> FE
+    NETWORK[Socket peer and trusted-proxy-derived location label] --> FE
+    TIME[Request time and configured IANA timezone] --> FE
+    FE --> F1[Time-of-day deviation]
+    FE --> F2[Registered-device consistency]
+    FE --> F3[Access-frequency deviation]
+    FE --> F4[Same-user/device/resource post-deception retry]
+    FE --> F5[Registered resource sensitivity]
+    FE --> F6[Location-label consistency]
+    FE --> F7[Per-user anomaly score]
+    HISTORY --> MODEL[IsolationForest: at least 5 eligible LOW/ORIGINAL rows; recent window capped at 250]
+    MODEL --> F7
+    F1 --> WEIGHT[Weighted normalized aggregation]
+    F2 --> WEIGHT
+    F3 --> WEIGHT
+    F4 --> WEIGHT
+    F5 --> WEIGHT
+    F6 --> WEIGHT
+    F7 --> WEIGHT
+    WEIGHT --> SCORE[Raw risk score in normalized range]
+    SCORE --> TRUST[Bounded multiplier using previously stored trust]
+    TRUST --> EFFECTIVE[Effective risk for current policy]
+    FE --> AVAIL[Feature availability and model provenance]
+    AVAIL --> SNAPSHOT[Persisted decision snapshot for analyst/admin]
+    EFFECTIVE --> SNAPSHOT
+    NOTE[Configured network labels are not independently verified geography; device is account metadata, not a sensed fingerprint.] -.-> FE

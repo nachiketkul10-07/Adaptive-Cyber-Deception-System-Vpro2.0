@@ -1,0 +1,77 @@
+services:
+  protected-files-init:
+    build: .
+    image: adcs-academic-prototype:local
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - protected-files:/srv/adcs/protected
+    entrypoint:
+      - python
+      - -c
+    command:
+      - >-
+        from pathlib import Path; import shutil;
+        target=Path('/srv/adcs/protected');
+        samples=Path('/app/demo-files');
+        [shutil.copy2(p, target / p.name) for p in samples.iterdir() if p.is_file() and not (target / p.name).exists()]
+    restart: "no"
+
+  api:
+    image: adcs-academic-prototype:local
+    build: .
+    init: true
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    environment:
+      ADCS_DB_PATH: /var/lib/adcs/adcs.db
+      ADCS_ORIGINALS_PATH: /srv/adcs/protected
+      ADCS_ENV: development
+      ADCS_SECRET_KEY: ${ADCS_SECRET_KEY:?Set ADCS_SECRET_KEY in .env before starting}
+      ADCS_COOKIE_SECURE: "false"
+      ADCS_REQUIRE_MFA_ADMIN: "true"
+      ADCS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000,http://localhost:8080,http://127.0.0.1:8080
+      ADCS_TRUSTED_LOCATION_NETWORKS: "{}"
+    volumes:
+      - adcs-state:/var/lib/adcs
+      - protected-files:/srv/adcs/protected:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      protected-files-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    image: adcs-academic-prototype-ui:local
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  adcs-state:
+  protected-files:

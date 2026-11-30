@@ -1,0 +1,64 @@
+{
+  "model_evaluated": "Model_C_Full_ADCS",
+  "total_malicious_requests": 300,
+  "contained_requests": 256,
+  "exposed_requests": 44,
+  "behavioral_contained_requests": 206,
+  "static_authorization_denied_requests": 50,
+  "safe_content_containment_rate_pct": 85.33,
+  "original_content_exposure_rate_pct": 14.67,
+  "behavioral_containment_rate_pct": 68.67,
+  "static_authorization_containment_rate_pct": 16.67,
+  "preliminary_pilot_baseline_pct": 55.0,
+  "relative_improvement_pct": 55.15,
+  "scenario_breakdown": {
+    "SCENARIO_3_SCOPE_ESCALATION": {
+      "total": 50,
+      "contained": 50,
+      "exposed": 0,
+      "behavioral_contained": 0,
+      "static_denied": 50,
+      "containment_rate_pct": 100.0
+    },
+    "SCENARIO_2_UNRECOGNIZED_DEVICE_BURST": {
+      "total": 50,
+      "contained": 28,
+      "exposed": 22,
+      "behavioral_contained": 28,
+      "static_denied": 0,
+      "containment_rate_pct": 56.0
+    },
+    "SCENARIO_6_ANOMALOUS_PROFILE_LOCATION": {
+      "total": 50,
+      "contained": 50,
+      "exposed": 0,
+      "behavioral_contained": 50,
+      "static_denied": 0,
+      "containment_rate_pct": 100.0
+    },
+    "SCENARIO_1_UNUSUAL_HOURS": {
+      "total": 50,
+      "contained": 40,
+      "exposed": 10,
+      "behavioral_contained": 40,
+      "static_denied": 0,
+      "containment_rate_pct": 80.0
+    },
+    "SCENARIO_5_REPEATED_POST_DECEPTION": {
+      "total": 50,
+      "contained": 38,
+      "exposed": 12,
+      "behavioral_contained": 38,
+      "static_denied": 0,
+      "containment_rate_pct": 76.0
+    },
+    "SCENARIO_4_LOW_NOISE_STEALTH": {
+      "total": 50,
+      "contained": 50,
+      "exposed": 0,
+      "behavioral_contained": 50,
+      "static_denied": 0,
+      "containment_rate_pct": 100.0
+    }
+  }
+}

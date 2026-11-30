@@ -1,0 +1,29 @@
+%% FIG. 1 — Current ADCS academic prototype architecture
+flowchart LR
+    USER[User or analyst browser] --> UI[React role portal]
+    UI -->|session cookie + CSRF token| API[FastAPI API]
+    API --> AUTH[Server session, MFA, CSRF, RBAC]
+    AUTH -->|verified identity| ACL[Registered resource and scope authorization]
+    ACL -->|authorized request| GATE[FileInterceptor path containment]
+    GATE --> SOURCE[(Protected local originals)]
+    GATE --> FEAT[FeatureEngine and per-user history]
+    FEAT --> MODEL[IsolationForest baseline when trained]
+    FEAT --> RISK[Weighted risk score]
+    MODEL --> RISK
+    RISK --> TRUST[Bounded prior-trust adjustment]
+    TRUST --> POLICY[PolicyEngine and persisted thresholds]
+    POLICY -->|ORIGINAL| SOURCE
+    POLICY -->|MODIFIED| MASK[Format-specific masking]
+    POLICY -->|DECOY| DECOY[Format-specific decoy synthesis]
+    SOURCE --> RESP[File response]
+    MASK --> TEMP[(Ephemeral generated artifact)]
+    DECOY --> TEMP
+    TEMP --> RESP
+    RESP --> UI
+    API -->|atomic decision transaction| DB[(SQLite: events, trust, traces, alerts, feedback, audit)]
+    DB --> FEAT
+    DB --> MODEL
+    DB --> TRUST
+    ANALYST[Authorized analyst trace review] --> DB
+    ADMIN[Admin users, resources, settings] --> API
+    OS[Local OS user/process with file permission] -. direct read can bypass API .-> SOURCE

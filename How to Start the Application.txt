@@ -1,0 +1,16 @@
+How to Start the Application
+
+Open a PowerShell window at the project root (C:\Users\Lenovo\OneDrive\Desktop\adaptive-cyber-deception-system) and run:
+
+powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-guided-demo.ps1
+
+This single command will:
+
+Verify the isolated demo database and active MFA-enabled administrator.
+Launch the backend FastAPI server on http://127.0.0.1:8000.
+Launch the frontend Vite server on http://127.0.0.1:5173.
+Check both health endpoints until they are ready.
+
+Once started, click or navigate to http://127.0.0.1:5173
+ in your browser.

@@ -1,0 +1,102 @@
+{
+  "1%_attack_prevalence": {
+    "Model_A": {
+      "F1": 0.1818,
+      "FPR": 0.0,
+      "Precision": 1.0,
+      "Recall": 0.1
+    },
+    "Model_B": {
+      "F1": 0.0399,
+      "FPR": 0.3374,
+      "Precision": 0.0205,
+      "Recall": 0.7
+    },
+    "Model_C": {
+      "F1": 0.0979,
+      "FPR": 0.1273,
+      "Precision": 0.0526,
+      "Recall": 0.7
+    }
+  },
+  "5%_attack_prevalence": {
+    "Model_A": {
+      "F1": 0.2759,
+      "FPR": 0.0,
+      "Precision": 1.0,
+      "Recall": 0.16
+    },
+    "Model_B": {
+      "F1": 0.232,
+      "FPR": 0.3084,
+      "Precision": 0.1331,
+      "Recall": 0.9
+    },
+    "Model_C": {
+      "F1": 0.4592,
+      "FPR": 0.1063,
+      "Precision": 0.3082,
+      "Recall": 0.9
+    }
+  },
+  "10%_attack_prevalence": {
+    "Model_A": {
+      "F1": 0.2759,
+      "FPR": 0.0,
+      "Precision": 1.0,
+      "Recall": 0.16
+    },
+    "Model_B": {
+      "F1": 0.3477,
+      "FPR": 0.3589,
+      "Precision": 0.216,
+      "Recall": 0.89
+    },
+    "Model_C": {
+      "F1": 0.6224,
+      "FPR": 0.1078,
+      "Precision": 0.4785,
+      "Recall": 0.89
+    }
+  },
+  "20%_attack_prevalence": {
+    "Model_A": {
+      "F1": 0.2833,
+      "FPR": 0.0,
+      "Precision": 1.0,
+      "Recall": 0.165
+    },
+    "Model_B": {
+      "F1": 0.5632,
+      "FPR": 0.3113,
+      "Precision": 0.4141,
+      "Recall": 0.88
+    },
+    "Model_C": {
+      "F1": 0.7753,
+      "FPR": 0.0975,
+      "Precision": 0.6929,
+      "Recall": 0.88
+    }
+  },
+  "30%_attack_prevalence": {
+    "Model_A": {
+      "F1": 0.2857,
+      "FPR": 0.0,
+      "Precision": 1.0,
+      "Recall": 0.1667
+    },
+    "Model_B": {
+      "F1": 0.665,
+      "FPR": 0.3257,
+      "Precision": 0.5356,
+      "Recall": 0.8767
+    },
+    "Model_C": {
+      "F1": 0.8323,
+      "FPR": 0.1186,
+      "Precision": 0.7669,
+      "Recall": 0.91
+    }
+  }
+}

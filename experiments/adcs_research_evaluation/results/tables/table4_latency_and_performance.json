@@ -1,0 +1,201 @@
+{
+  "environment": {
+    "python_version": "3.12.10",
+    "os_system": "Windows",
+    "os_release": "11",
+    "os_version": "10.0.26300",
+    "processor": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel",
+    "machine": "AMD64",
+    "warmup_runs": 5,
+    "sample_size_per_format": 50,
+    "concurrency": 1,
+    "clock_source": "time.perf_counter_ns (monotonic)"
+  },
+  "benchmarks_by_format": {
+    "TXT": {
+      "detection_and_ml_ms": {
+        "mean": 2.931,
+        "median": 2.543,
+        "p95": 6.022,
+        "p99": 12.466,
+        "stddev": 1.591
+      },
+      "policy_evaluation_ms": {
+        "mean": 0.0,
+        "median": 0.001,
+        "p95": 0.001,
+        "p99": 0.001,
+        "stddev": 0.0
+      },
+      "decoy_synthesis_ms": {
+        "mean": 1.472,
+        "median": 1.098,
+        "p95": 3.401,
+        "p99": 6.801,
+        "stddev": 1.027
+      },
+      "audit_hmac_chain_ms": {
+        "mean": 0.042,
+        "median": 0.042,
+        "p95": 0.051,
+        "p99": 0.055,
+        "stddev": 0.004
+      },
+      "end_to_end_wall_clock_ms": {
+        "mean": 4.446,
+        "median": 3.779,
+        "p95": 9.391,
+        "p99": 15.91,
+        "stddev": 2.224
+      }
+    },
+    "CSV": {
+      "detection_and_ml_ms": {
+        "mean": 2.78,
+        "median": 2.538,
+        "p95": 4.549,
+        "p99": 7.123,
+        "stddev": 0.882
+      },
+      "policy_evaluation_ms": {
+        "mean": 0.0,
+        "median": 0.001,
+        "p95": 0.001,
+        "p99": 0.001,
+        "stddev": 0.0
+      },
+      "decoy_synthesis_ms": {
+        "mean": 2.307,
+        "median": 2.039,
+        "p95": 4.517,
+        "p99": 6.616,
+        "stddev": 0.984
+      },
+      "audit_hmac_chain_ms": {
+        "mean": 0.056,
+        "median": 0.041,
+        "p95": 0.057,
+        "p99": 0.669,
+        "stddev": 0.091
+      },
+      "end_to_end_wall_clock_ms": {
+        "mean": 5.144,
+        "median": 4.723,
+        "p95": 7.641,
+        "p99": 11.224,
+        "stddev": 1.577
+      }
+    },
+    "PDF": {
+      "detection_and_ml_ms": {
+        "mean": 2.943,
+        "median": 2.606,
+        "p95": 4.616,
+        "p99": 5.341,
+        "stddev": 0.85
+      },
+      "policy_evaluation_ms": {
+        "mean": 0.0,
+        "median": 0.0,
+        "p95": 0.001,
+        "p99": 0.001,
+        "stddev": 0.0
+      },
+      "decoy_synthesis_ms": {
+        "mean": 12.07,
+        "median": 10.984,
+        "p95": 18.333,
+        "p99": 30.355,
+        "stddev": 3.943
+      },
+      "audit_hmac_chain_ms": {
+        "mean": 0.043,
+        "median": 0.042,
+        "p95": 0.055,
+        "p99": 0.077,
+        "stddev": 0.007
+      },
+      "end_to_end_wall_clock_ms": {
+        "mean": 15.058,
+        "median": 13.442,
+        "p95": 22.974,
+        "p99": 34.979,
+        "stddev": 4.468
+      }
+    },
+    "DOCX": {
+      "detection_and_ml_ms": {
+        "mean": 4.092,
+        "median": 3.204,
+        "p95": 8.621,
+        "p99": 12.411,
+        "stddev": 2.218
+      },
+      "policy_evaluation_ms": {
+        "mean": 0.001,
+        "median": 0.001,
+        "p95": 0.001,
+        "p99": 0.001,
+        "stddev": 0.0
+      },
+      "decoy_synthesis_ms": {
+        "mean": 130.174,
+        "median": 126.56,
+        "p95": 168.314,
+        "p99": 230.772,
+        "stddev": 23.742
+      },
+      "audit_hmac_chain_ms": {
+        "mean": 0.045,
+        "median": 0.042,
+        "p95": 0.061,
+        "p99": 0.069,
+        "stddev": 0.007
+      },
+      "end_to_end_wall_clock_ms": {
+        "mean": 134.312,
+        "median": 131.628,
+        "p95": 170.692,
+        "p99": 233.331,
+        "stddev": 23.897
+      }
+    },
+    "XLSX": {
+      "detection_and_ml_ms": {
+        "mean": 2.752,
+        "median": 2.503,
+        "p95": 4.025,
+        "p99": 8.045,
+        "stddev": 0.982
+      },
+      "policy_evaluation_ms": {
+        "mean": 0.001,
+        "median": 0.001,
+        "p95": 0.001,
+        "p99": 0.001,
+        "stddev": 0.0
+      },
+      "decoy_synthesis_ms": {
+        "mean": 15.349,
+        "median": 14.062,
+        "p95": 23.323,
+        "p99": 24.728,
+        "stddev": 3.4
+      },
+      "audit_hmac_chain_ms": {
+        "mean": 0.071,
+        "median": 0.04,
+        "p95": 0.066,
+        "p99": 1.386,
+        "stddev": 0.191
+      },
+      "end_to_end_wall_clock_ms": {
+        "mean": 18.173,
+        "median": 16.885,
+        "p95": 26.022,
+        "p99": 32.409,
+        "stddev": 3.889
+      }
+    }
+  }
+}

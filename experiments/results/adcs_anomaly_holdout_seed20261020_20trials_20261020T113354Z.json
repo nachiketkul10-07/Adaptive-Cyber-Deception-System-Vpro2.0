@@ -1,0 +1,172 @@
+{
+  "evaluation": "synthetic_independent_holdout",
+  "generated_at_utc": "20261020T113354Z",
+  "holdout_samples_per_scenario_per_trial": 100,
+  "interpretation": "Anomaly-score flag rates at these cutoffs are not overall policy response rates. The live policy also gates anomaly decisions on resource sensitivity and combines other features.",
+  "limitations": [
+    "All users, features, labels, and behavior distributions are synthetic and hand-specified.",
+    "The shift classes are feature-distribution changes, not validated attacker behavior.",
+    "Results are not production false-positive rates, threat detection rates, or model calibration evidence.",
+    "The reported thresholds are diagnostic operating points; they are not trained or selected from holdout data.",
+    "No project database or real access history is opened by this script."
+  ],
+  "model": {
+    "algorithm": "IsolationForest",
+    "configuration": {
+      "algorithm": "IsolationForest",
+      "contamination": "auto",
+      "n_estimators": 16,
+      "n_jobs": 1,
+      "random_state": 42
+    },
+    "feature_schema": [
+      "local_hour_sin",
+      "local_hour_cos",
+      "access_frequency",
+      "file_sensitivity"
+    ],
+    "unique_model_versions": 20
+  },
+  "policy_anomaly_operating_points": {
+    "0.5": "suspicious_anomaly_threshold",
+    "0.8": "high_anomaly_threshold"
+  },
+  "raw_samples_file": "adcs_anomaly_holdout_seed20261020_20trials_20261020T113354Z.csv",
+  "scenarios": {
+    "BENIGN_HOLDOUT": {
+      "false_positive_rate_at_thresholds": {
+        "0.5": {
+          "mean": 0.6325,
+          "trial_stddev": 0.0775,
+          "trials": 20
+        },
+        "0.6": {
+          "mean": 0.533,
+          "trial_stddev": 0.0862,
+          "trials": 20
+        },
+        "0.7": {
+          "mean": 0.4265,
+          "trial_stddev": 0.0889,
+          "trials": 20
+        },
+        "0.8": {
+          "mean": 0.2865,
+          "trial_stddev": 0.0955,
+          "trials": 20
+        },
+        "0.9": {
+          "mean": 0.144,
+          "trial_stddev": 0.0476,
+          "trials": 20
+        }
+      }
+    },
+    "BURST_FREQUENCY_SHIFT": {
+      "auc_vs_benign": {
+        "mean": 0.8619,
+        "trial_stddev": 0.0793,
+        "trials": 20
+      },
+      "flag_rate_at_thresholds": {
+        "0.5": {
+          "mean": 0.9985,
+          "trial_stddev": 0.0067,
+          "trials": 20
+        },
+        "0.6": {
+          "mean": 0.988,
+          "trial_stddev": 0.0418,
+          "trials": 20
+        },
+        "0.7": {
+          "mean": 0.9545,
+          "trial_stddev": 0.1166,
+          "trials": 20
+        },
+        "0.8": {
+          "mean": 0.8685,
+          "trial_stddev": 0.1741,
+          "trials": 20
+        },
+        "0.9": {
+          "mean": 0.609,
+          "trial_stddev": 0.2415,
+          "trials": 20
+        }
+      }
+    },
+    "HIGH_SENSITIVITY_SHIFT": {
+      "auc_vs_benign": {
+        "mean": 0.8293,
+        "trial_stddev": 0.0719,
+        "trials": 20
+      },
+      "flag_rate_at_thresholds": {
+        "0.5": {
+          "mean": 0.9935,
+          "trial_stddev": 0.0166,
+          "trials": 20
+        },
+        "0.6": {
+          "mean": 0.977,
+          "trial_stddev": 0.0361,
+          "trials": 20
+        },
+        "0.7": {
+          "mean": 0.9345,
+          "trial_stddev": 0.0698,
+          "trials": 20
+        },
+        "0.8": {
+          "mean": 0.782,
+          "trial_stddev": 0.1603,
+          "trials": 20
+        },
+        "0.9": {
+          "mean": 0.518,
+          "trial_stddev": 0.195,
+          "trials": 20
+        }
+      }
+    },
+    "OFF_HOURS_SHIFT": {
+      "auc_vs_benign": {
+        "mean": 0.9117,
+        "trial_stddev": 0.0445,
+        "trials": 20
+      },
+      "flag_rate_at_thresholds": {
+        "0.5": {
+          "mean": 0.9995,
+          "trial_stddev": 0.0022,
+          "trials": 20
+        },
+        "0.6": {
+          "mean": 0.9965,
+          "trial_stddev": 0.0081,
+          "trials": 20
+        },
+        "0.7": {
+          "mean": 0.9835,
+          "trial_stddev": 0.0413,
+          "trials": 20
+        },
+        "0.8": {
+          "mean": 0.943,
+          "trial_stddev": 0.0811,
+          "trials": 20
+        },
+        "0.9": {
+          "mean": 0.782,
+          "trial_stddev": 0.1699,
+          "trials": 20
+        }
+      }
+    }
+  },
+  "seed": 20261020,
+  "training_eligibility": "All training rows are synthetic LOW/ORIGINAL events; holdout rows are generated independently.",
+  "training_events_per_trial": 40,
+  "trials": 20
+}

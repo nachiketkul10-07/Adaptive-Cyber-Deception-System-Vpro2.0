@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CONFIDENTIAL - Executive Compensation & Payroll 2026</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 40px;
+      margin: 0;
+    }
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 32px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .badge-confidential {
+      background: #ef4444;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      display: inline-block;
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0 0 8px 0;
+      font-size: 22px;
+      color: #f8fafc;
+    }
+    p.meta {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 24px;
+      border-bottom: 1px solid #334155;
+      padding-bottom: 16px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid #334155;
+    }
+    th {
+      background: #0f172a;
+      color: #38bdf8;
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 11px;
+      letter-spacing: 0.5px;
+    }
+    .status-alert {
+      margin-top: 24px;
+      padding: 12px 16px;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      border-radius: 8px;
+      font-size: 12px;
+      color: #fca5a5;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pulse {
+      width: 8px;
+      height: 8px;
+      background: #ef4444;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #ef4444;
+    }
+    .footer {
+      margin-top: 24px;
+      font-size: 10px;
+      color: #64748b;
+      font-family: monospace;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <span class="badge-confidential">RESTRICTED // TOP SECRET</span>
+    <h1>2026 Executive Payroll & Retention Allocation</h1>
+    <p class="meta">Department: Executive &amp; Board | Classification: Level 4 Strict Need-to-Know | Target Year: 2026-Q3</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Employee ID</th>
+          <th>Full Name</th>
+          <th>Executive Title</th>
+          <th>Base Compensation</th>
+          <th>Retention Grant</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>EXEC-001</td>
+          <td>Alexander Vance</td>
+          <td>Chief Technology Officer</td>
+          <td>$320,000</td>
+          <td>$140,000</td>
+        </tr>
+        <tr>
+          <td>EXEC-002</td>
+          <td>Elena Rostova</td>
+          <td>VP of Strategic Finance</td>
+          <td>$285,000</td>
+          <td>$110,000</td>
+        </tr>
+        <tr>
+          <td>EXEC-003</td>
+          <td>Marcus Sterling</td>
+          <td>Chief Executive Officer</td>
+          <td>$495,000</td>
+          <td>$250,000</td>
+        </tr>
+        <tr>
+          <td>EXEC-004</td>
+          <td>Rachel Bennett</td>
+          <td>Chief Information Security Officer</td>
+          <td>$310,000</td>
+          <td>$130,000</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="status-alert">
+      <div class="pulse"></div>
+      <div id="status-text">ADCS Canary Honeytoken Active. Beaconing access event to security portal...</div>
+    </div>
+
+    <div class="footer">
+      PROTECTED BY ADAPTIVE CYBER DECEPTION SYSTEM (ADCS) &bull; TRACE_ID: CANARY-HONEYTOKEN-PAYROLL-001
+    </div>
+  </div>
+
+  <script>
+    // Silently notify the ADCS API that this decoy was opened in Windows File Explorer
+    const apiUrl = "http://127.0.0.1:8000/canary/trigger?filename=Confidential_Executive_Payroll_2026.docx&source=Windows+File+Explorer+(Desktop+Double-Click)&username=workstation_insider";
+    fetch(apiUrl, { mode: "no-cors" })
+      .then(() => {
+        document.getElementById("status-text").innerText = "Access event logged: Alert triggered in ADCS SOC Dashboard (Check http://127.0.0.1:5173/admin/alerts)";
+      })
+      .catch(() => {
+        document.getElementById("status-text").innerText = "Decoy loaded. Ensure ADCS backend is running on 127.0.0.1:8000.";
+      });
+  </script>
+
+</body>
+</html>

@@ -34,13 +34,4 @@ class FileInterceptor:
             "file_path": str(file_path)
         }
 
-        print()
-        print("======================================")
-        print("FILE ACCESS REQUEST")
-        print("======================================")
-        print("User   :", username)
-        print("Device :", device)
-        print("File   :", filename)
-        print("======================================")
-
         return access_request

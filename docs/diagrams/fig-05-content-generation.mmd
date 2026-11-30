@@ -1,0 +1,18 @@
+%% FIG. 5 — On-demand content transformation and trace linkage
+flowchart LR
+    SOURCE[(Registered protected source)] --> PARSE[Detect supported file type and parse structure]
+    PARSE --> CHOICE{Requested response mode}
+    CHOICE -->|MODIFIED| MASK[Recognized sensitive-field masking]
+    CHOICE -->|DECOY| SYNTH[Type-aware plausible fabricated values]
+    MASK --> TRACE[Create unique trace marker]
+    SYNTH --> TRACE
+    TRACE --> TEMP[(Ephemeral generated artifact on disk)]
+    TEMP --> RESPONSE[Stream as attachment]
+    TRACE --> EVENT[(Persist response mode, request ID, trace ID, resource, event ID)]
+    EVENT --> MONITOR[Authorized trace check and alert workflow]
+    RESPONSE --> CLEANUP[Remove generated file after send or failure]
+    CLEANUP --> TEMP
+    SUPPORTED[TXT, CSV, DOCX, simple cell-only XLSX] --> PARSE
+    PDF[PDF uses source-level PyMuPDF redaction; runtime output not yet verified] -.-> PARSE
+    UNSUPPORTED[XLSM and unsupported package/content features] --> FAIL[Fail closed; do not deliver untransformed content]
+    CHOICE -->|Unsupported safe transform| FAIL

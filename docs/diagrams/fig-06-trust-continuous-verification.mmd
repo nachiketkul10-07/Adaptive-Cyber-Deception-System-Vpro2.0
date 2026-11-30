@@ -1,0 +1,19 @@
+%% FIG. 6 — Per-request evaluation, trust update, and evidence-bound feedback
+flowchart LR
+    REQUEST[Every authorized request] --> FEATURES[Fresh feature collection]
+    PRIOR[(Previously persisted trust)] --> FEATURES
+    PRIOR --> MODULATE[Bounded influence on current effective risk]
+    FEATURES --> RISK[Fresh raw-risk calculation]
+    RISK --> MODULATE
+    MODULATE --> DECISION[Policy and response decision]
+    DECISION --> EVENT[(Atomic access event and audit record)]
+    RISK --> EW[EW trust update from raw risk]
+    EVENT --> EW
+    EW --> NEXT[(Trust used only by later requests)]
+    NEXT --> REQUEST
+    PRIOR --> CADENCE[Select model refresh cadence: 1, 5, or 10 eligible new events]
+    CADENCE --> FEATURES
+    TRACE[Validated trace detection] --> FEEDBACK[Evidence-bound feedback and trust/baseline eligibility update]
+    ANALYST[Authorized analyst assessment] --> FEEDBACK
+    FEEDBACK --> NEXT
+    LIMIT[No general telemetry of file open/copy behavior outside ADCS; retry is request-sequence-derived.] -.-> FEEDBACK

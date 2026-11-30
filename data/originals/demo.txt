@@ -1,0 +1,9 @@
+ADCS Confidential Financial Overview
+Classification: Confidential
+Department: Finance
+Author: Alex Example
+Quarter: Q3-2026
+Budget: $1,250,000
+Salary: $95,000
+Email: alex.example@company.internal
+Notes: Confidential financial projections and strategic investment summary.

@@ -1,0 +1,27 @@
+ADCS Academic Prototype Source Handoff — r76
+Created: 2026-10-21. Derived from r75 with PyMuPDF integration, full 5-format deception coverage (PDF, DOCX, XLSX, CSV, TXT), aligned operational risk levels with policy escalations, and verified empirical evaluation suite across 160 scenario trials.
+Current verification:
+- Backend regression suite: 200 passed, 0 skipped, 0 failed in 67.92s.
+- Focused format deception suite: 28 passed, 0 skipped, 0 failed in 3.53s.
+- Live HTTP loopback verification: PASS (scripts/verify_live_http.py) against isolated disposable database.
+- Frontend regression & build gates: 46 passed across 15 files in Vitest (21.25s), Oxlint passed with zero errors/warnings, TypeScript check (tsc -b) passed, Vite production build succeeded.
+- Unified single-command execution script: scripts/run-all.ps1 automates Python environment & Antigravity Node.js runtime resolution and passes all 4 verification gates end-to-end.
+- Scenario evaluation suite: 160 trials (20 trials x 8 scenarios) completed with seed 20261021.
+  * Detection rate (scenarios 4, 5, 6, 7): 80 / 80 (100.0%)
+  * False positive rate (scenario 1 normal access): 0 / 20 (0.0%)
+  * Low-noise attack detection (scenario 5 single sensitive file): 20 / 20 (100.0%)
+  * Legitimate user disruption (scenario 1 non-original content): 0 / 20 (0.0%)
+  * Unauthorized data exposure: 0 / 80 (0.0%)
+  * Output validity: 140 / 140 (100.0%)
+  * Trace correlation (scenario 7): 20 / 20 (100.0%)
+  * Security containment: 20 / 20 (100.0% contained, 0 content exposures)
+  * Mean response latency: 17.65 ms (p95: 23.08 ms)
+  * Decoy generation time: 0.65 ms (p95: 0.81 ms)
+- Anomaly detector synthetic holdout: 8,000 samples evaluated across 20 trials (AUC 0.83 - 0.91).
+- Audit chain benchmark: 500-2,000 rows benchmarked (88 - 225 appends/s, full verification 4 - 18 ms).
+- Protected databases: data/adcs.db and data/adcs_backup.db preserved with unchanged SHA-256 hashes.
+- Patent alignment: Verified directly against all 24 claims of C:\Users\Lenovo\Downloads\SY_G7_Adaptive_Deception_System.pdf.
+- Scope boundary: Containerization is explicitly excluded by the academic roadmap; human-operated browser MFA walkthrough remains an external manual verification step.
+Includes: application source, frontend source/tests, backend tests, deployment files, canonical docs, API contracts, schema snapshots, 8 Mermaid diagram sources, experiment scripts, and measured evaluation results.
+Excludes: Git internals, databases/backups, original/protected content, credentials and credential notes, virtual environments, node_modules, build output, caches, scratch directories, and uploaded archives.
+This is a source handoff, not a verified production deployment.

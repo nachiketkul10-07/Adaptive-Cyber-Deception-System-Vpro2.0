@@ -10,7 +10,10 @@ class TraceMonitor:
     def check_text(self, text):
 
         trace_ids = re.findall(
-            r"ADCS-[A-F0-9]{12}",
+            # Accept legacy 48-bit markers already persisted in the project
+            # database and current 128-bit markers. Match the complete token
+            # so a long marker is never truncated to its legacy prefix.
+            r"ADCS-(?:[A-F0-9]{32}|[A-F0-9]{12})\b",
             text.upper()
         )
 

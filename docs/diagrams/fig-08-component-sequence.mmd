@@ -1,0 +1,38 @@
+%% FIG. 8 — Component interaction sequence for an authorized access
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant C as React client
+    participant A as FastAPI route
+    participant S as Session/RBAC and resource ACL
+    participant I as FileInterceptor
+    participant F as FeatureEngine/AnomalyDetector
+    participant R as Risk/Trust/Policy
+    participant D as DeceptionEngine
+    participant P as Protected files/temp artifacts
+    participant DB as SQLite: events/traces/trust/audit
+
+    U->>C: Select registered file
+    C->>A: POST /files/access
+    A->>S: Resolve session and authorize resource
+    S-->>A: Identity, permissions, registered resource
+    A->>I: Intercept filename
+    I->>P: Resolve contained source path
+    P-->>I: Valid source path
+    A->>F: Evaluate current context and history
+    F->>DB: Read baseline/history/previous trust
+    F-->>R: Feature snapshot and anomaly status
+    R->>R: Raw risk + bounded trust + persisted policy
+    R-->>A: ORIGINAL / MODIFIED / DECOY decision
+    alt MODIFIED or DECOY
+        A->>D: Generate transformed response
+        D->>P: Read original; write unique trace-marked temp file
+        P-->>D: Generated output path and trace ID
+    else ORIGINAL
+        A->>P: Revalidate and stream exact source
+    end
+    A->>DB: Commit event, trace, trust update, and audit atomically
+    DB-->>A: Persisted event ID
+    A-->>C: FileResponse and authorized analyst/admin metadata headers
+    C-->>U: Download response
+    A->>P: Delete generated file after response send

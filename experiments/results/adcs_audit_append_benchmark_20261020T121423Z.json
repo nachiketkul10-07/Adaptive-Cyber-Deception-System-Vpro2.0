@@ -1,0 +1,38 @@
+{
+  "database": "temporary disposable SQLite database",
+  "results": [
+    {
+      "rows": 500,
+      "append_elapsed_seconds": 3.1462,
+      "average_appends_per_second": 158.92,
+      "full_verify_seconds": 0.0054
+    },
+    {
+      "rows": 1000,
+      "append_elapsed_seconds": 8.4351,
+      "average_appends_per_second": 118.55,
+      "full_verify_seconds": 0.0106
+    },
+    {
+      "rows": 2000,
+      "append_elapsed_seconds": 24.7322,
+      "average_appends_per_second": 80.87,
+      "full_verify_seconds": 0.0253
+    }
+  ],
+  "limitations": [
+    "Single-process local SQLite timing; not production hardware or concurrency evidence.",
+    "Append timing includes full-chain verification performed before each audit write."
+  ],
+  "run_metadata": {
+    "run_utc": "2026-10-20T12:14:23.891137+00:00",
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "rows": 2000,
+    "checkpoints": [
+      500,
+      1000,
+      2000
+    ]
+  }
+}

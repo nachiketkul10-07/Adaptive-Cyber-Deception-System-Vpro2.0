@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+*.log
+.env*
+*.local
+README.md
+tests
+*.test.ts
+*.test.tsx

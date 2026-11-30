@@ -1,0 +1,23 @@
+.git
+.venv
+.venv-1
+.venv-adcs-audit
+.pytest_cache
+__pycache__
+*.py[cod]
+data
+tests
+frontend
+experiments/results
+*.db
+*.sqlite
+.env
+.adcs-local
+README.md
+docs
+### Running Commands & Login Detail.txt
+*.zip
+__pycache__
+.pytest_cache
+.pytest-tmp-*
+.adcs-pytest-*

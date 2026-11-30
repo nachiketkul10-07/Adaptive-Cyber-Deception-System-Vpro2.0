@@ -1,0 +1,62 @@
+/* ADCS design tokens. Single source of truth for color, spacing and type. */
+@theme {
+  /* Backgrounds */
+  --color-bg-base: #050a0d;
+  --color-bg-raised: #071218;
+  --color-bg-sunken: #030608;
+
+  /* Surfaces (cards, panels) */
+  --color-surface-1: #0d1b21;
+  --color-surface-2: #10242a;
+  --color-surface-3: #132b31;
+
+  /* Borders */
+  --color-border-subtle: #16303670;
+  --color-border-default: #1c3a41;
+  --color-border-strong: #2a4d55;
+  --color-border-accent: #19d3c555;
+
+  /* Primary (cyan/teal) */
+  --color-primary-400: #38e0d1;
+  --color-primary-500: #19d3c5;
+  --color-primary-600: #16c7be;
+  --color-primary-700: #0fa89e;
+  --color-primary-glow: #19d3c530;
+
+  /* Secondary (amber/gold, restrained) */
+  --color-secondary-400: #f2c45b;
+  --color-secondary-500: #e7b44a;
+  --color-secondary-600: #cf9c34;
+
+  /* Status */
+  --color-critical-400: #f37a7a;
+  --color-critical-500: #ef5b5b;
+  --color-critical-600: #d84545;
+  --color-success-400: #4fe0b0;
+  --color-success-500: #27d49a;
+  --color-success-600: #1cb684;
+  --color-info-400: #6fb8ff;
+  --color-info-500: #4fa8ff;
+  --color-info-600: #3690e8;
+
+  /* Text */
+  --color-text-primary: #eaf4f2;
+  --color-text-secondary: #b7cbc8;
+  --color-text-muted: #8ea5a3;
+  --color-text-disabled: #5a6e6c;
+
+  /* Typography */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  /* Radius: medium, not pill-shaped */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+
+  /* Shadows: restrained glow, not neon */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(25, 211, 197, 0.04);
+  --shadow-glow-primary: 0 0 24px rgba(25, 211, 197, 0.12);
+  --shadow-glow-critical: 0 0 24px rgba(239, 91, 91, 0.14);
+}

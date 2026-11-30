@@ -1,0 +1,76 @@
+{
+  "detection_latency_ms": {
+    "Model_A_Fixed_Threshold": {
+      "mean": 0.002,
+      "median": 0.002,
+      "p95": 0.002,
+      "stddev": 0.001
+    },
+    "Model_B_ADCS_No_IF": {
+      "mean": 0.019,
+      "median": 0.008,
+      "p95": 0.028,
+      "stddev": 0.076
+    },
+    "Model_C_Full_ADCS": {
+      "mean": 3.281,
+      "median": 2.793,
+      "p95": 6.969,
+      "stddev": 1.487
+    }
+  },
+  "decoy_generation_ms": {
+    "TXT": {
+      "mean": 1.149,
+      "median": 0.897,
+      "p95": 3.683,
+      "stddev": 0.707
+    },
+    "CSV": {
+      "mean": 1.607,
+      "median": 1.526,
+      "p95": 2.968,
+      "stddev": 0.405
+    },
+    "PDF": {
+      "mean": 14.42,
+      "median": 8.816,
+      "p95": 37.089,
+      "stddev": 10.644
+    },
+    "DOCX": {
+      "mean": 111.159,
+      "median": 110.888,
+      "p95": 132.463,
+      "stddev": 13.241
+    },
+    "XLSX": {
+      "mean": 13.994,
+      "median": 13.244,
+      "p95": 18.326,
+      "stddev": 2.138
+    }
+  },
+  "end_to_end_response_ms": {
+    "TXT": {
+      "mean": 4.43,
+      "p95": 10.652
+    },
+    "CSV": {
+      "mean": 4.888,
+      "p95": 9.937
+    },
+    "PDF": {
+      "mean": 17.701,
+      "p95": 44.058
+    },
+    "DOCX": {
+      "mean": 114.44,
+      "p95": 139.432
+    },
+    "XLSX": {
+      "mean": 17.275,
+      "p95": 25.295
+    }
+  }
+}

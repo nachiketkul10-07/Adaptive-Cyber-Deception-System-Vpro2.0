@@ -1,0 +1,21 @@
+%% FIG. 7 — Current local academic deployment and documented container option
+flowchart LR
+    BROWSER[Browser: USER / ANALYST / ADMIN] -->|same-origin API proxy in dev| FRONT[React + Vite on loopback]
+    FRONT --> API[FastAPI on loopback]
+    API --> DB[(SQLite state and audit key dependency)]
+    API --> FILES[(Configured protected originals directory)]
+    API --> TEMP[(Operating-system temporary directory)]
+    API -->|session / CSRF / role-gated endpoints| BROWSER
+    ADMIN[Admin interface] --> API
+    ANALYST[Analyst monitoring] --> API
+    HOST[Host process with filesystem permission] -. may bypass application gateway .-> FILES
+    subgraph CONTAINER[Optional container profile - static configuration only; runtime unverified]
+        NGINX[Static React + same-origin /api proxy]
+        API2[Non-root API; read-only container root]
+        RO[(Read-only protected-file volume)]
+        DBV[(Separate writable SQLite volume)]
+        NGINX --> API2
+        API2 --> RO
+        API2 --> DBV
+    end
+    NOTE[Container profile is local-only and does not establish production or host-admin isolation.] -.-> API2

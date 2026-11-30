@@ -1,29 +1,60 @@
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
+import uuid
+import secrets
+import sqlite3
+import os
+import tempfile
 from datetime import datetime
-
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
 from adcs.interceptor.file_interceptor import FileInterceptor
+from adcs.context.location_provider import NetworkLocationProvider
+from adcs.context.timezone_provider import LocationTimezoneProvider
 from adcs.risk.risk_engine import RiskEngine
 from adcs.models.access_event import AccessEvent
 from adcs.storage.behavior_database import BehaviorDatabase
-from adcs.risk.feature_engine import FeatureEngine
+from adcs.risk.feature_engine import FeatureDataUnavailable, FeatureEngine
 from adcs.decision.decision_engine import DecisionEngine
+from adcs.policy.policy_engine import PolicyEngine
 from adcs.deception.deception_engine import DeceptionEngine
 from adcs.feedback.trace_database import TraceDatabase
 from adcs.feedback.trace_monitor import TraceMonitor
 from adcs.feedback.alert_database import AlertDatabase
+from adcs.feedback.feedback_database import FeedbackDatabase
+from adcs.feedback.feedback_engine import FeedbackEngine
 from adcs.storage.system_database import SystemDatabase
 from adcs.trust.trust_database import TrustDatabase
 from adcs.trust.trust_engine import TrustEngine
+from adcs.api.auth import (
+    router as auth_router,
+    ALLOWED_ORIGINS,
+    require_user,
+    require_analyst,
+    require_admin,
+    require_recent_step_up,
+    audit,
+    csrf_token_for_session,
+    _extract_token,
+    verify_audit_chain,
+    list_latest_login_locations,
+)
+from adcs.api.responses import GeneratedArtifactResponse
 
+
+# ============================================================
+# REQUEST MODELS
+# ============================================================
 
 class FileAccessRequest(BaseModel):
 
-    filename: str
-    username: str
-    device: str
+    filename: str = Field(min_length=1, max_length=260)
+
+    username: str = ""
+
+    device: str = "web-client"
 
 
 class TraceCheckRequest(BaseModel):
@@ -32,45 +63,224 @@ class TraceCheckRequest(BaseModel):
 
 
 class UserRequest(BaseModel):
-
-    username: str
+    username: str = Field(min_length=1, max_length=128)
     role: str
     department: str
-    device: str
-    location: str
+    device: str = "web-client"
+    location: str = "Corporate HQ"
+    full_name: str | None = None
+    email: str | None = None
+    password: str | None = None
+    account_status: str = "ACTIVE"
+    must_change_password: bool = True
+    mfa_required: bool = False
+    sensitivity_ceiling: float = Field(default=1.0, ge=0.0, le=1.0)
+    resource_scope: str = "ALL"
+
+
+class UserUpdateSchema(BaseModel):
+    role: str | None = None
+    department: str | None = None
+    device: str | None = None
+    location: str | None = None
+    full_name: str | None = None
+    email: str | None = None
+    account_status: str | None = None
+    must_change_password: bool | None = None
+    sensitivity_ceiling: float | None = Field(default=None, ge=0.0, le=1.0)
+    resource_scope: str | None = None
 
 
 class FileRegistrationRequest(BaseModel):
-
-    filename: str
+    filename: str = Field(min_length=1, max_length=260)
     owner_department: str
-    sensitivity: float
+    sensitivity: float = Field(ge=0.0, le=1.0)
     file_type: str
+    access_scope: str = "ALL"
+    status: str = "ENABLED"
 
+
+class FileUpdateSchema(BaseModel):
+    owner_department: str | None = None
+    sensitivity: float | None = Field(default=None, ge=0.0, le=1.0)
+    file_type: str | None = None
+    access_scope: str | None = None
+    status: str | None = None
+
+
+class AlertStatusUpdateSchema(BaseModel):
+    status: str
+
+
+class SettingsUpdateSchema(BaseModel):
+    settings: dict
+
+
+class FeedbackRequest(BaseModel):
+
+    username: str
+
+    feedback_type: str
+
+    event_id: int | None = None
+
+    trace_id: str | None = None
+
+    details: str = ""
+
+
+# ============================================================
+# FASTAPI APPLICATION
+# ============================================================
 
 app = FastAPI(
     title="Adaptive Cyber Deception System Using AI",
     version="0.1.0"
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router)
+
+
+@app.middleware("http")
+async def response_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.middleware("http")
+async def csrf_protection(request: Request, call_next):
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path != "/auth/login":
+        session_token = _extract_token(request)
+        # Leave unauthenticated requests to the authentication dependency so
+        # callers receive the ordinary 401 response rather than an oracle.
+        if session_token:
+            origin = request.headers.get("origin")
+            supplied = request.headers.get("x-adcs-csrf", "")
+            expected = csrf_token_for_session(session_token)
+            if origin and origin not in ALLOWED_ORIGINS:
+                return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed."})
+            if not supplied or not secrets.compare_digest(supplied, expected):
+                return JSONResponse(status_code=403, content={"detail": "CSRF validation failed."})
+    return await call_next(request)
+
+
+def _scope_matches(scope_value: str | None, user: dict, resource: dict) -> bool:
+    """Interpret persisted scopes without trusting any request-body identity fields.
+
+    Supported scope values are ALL, DEPARTMENT, USER:<username>, ROLE:<role>,
+    or a comma-separated list of usernames/resource names/resource IDs.
+    """
+    if not isinstance(scope_value, str):
+        return False
+    scope = scope_value.strip()
+    if not scope:
+        return False
+    if scope.upper() == "ALL":
+        return True
+    if scope.upper() == "DEPARTMENT":
+        user_department = user.get("department")
+        resource_department = resource.get("owner_department")
+        if (
+            not isinstance(user_department, str)
+            or not user_department.strip()
+            or not isinstance(resource_department, str)
+            or not resource_department.strip()
+        ):
+            return False
+        return user_department.strip().casefold() == resource_department.strip().casefold()
+    entries = {part.strip().casefold() for part in scope.split(",") if part.strip()}
+    username_value = user.get("username")
+    username = username_value.strip().casefold() if isinstance(username_value, str) else ""
+    role_value = user.get("role")
+    role = role_value.strip().casefold() if isinstance(role_value, str) else ""
+    resource_values = set()
+    for value in (resource.get("filename"), resource.get("resource_id")):
+        if isinstance(value, str) and value.strip():
+            resource_values.add(value.strip().casefold())
+    return (
+        bool(username) and (username in entries or f"user:{username}" in entries)
+        or bool(role) and (role in entries or f"role:{role}" in entries)
+        or bool(resource_values & entries)
+    )
+
+
+def _resource_allowed(user: dict, resource: dict) -> bool:
+    status = resource.get("status")
+    if not isinstance(status, str) or status.strip().upper() != "ENABLED":
+        return False
+    try:
+        if float(resource.get("sensitivity", 1.0)) > float(user.get("sensitivity_ceiling", 1.0)):
+            return False
+    except (TypeError, ValueError):
+        return False
+    return (
+        _scope_matches(user.get("resource_scope"), user, resource)
+        and _scope_matches(resource.get("access_scope"), user, resource)
+    )
+
+
+def _list_user_files(user: dict):
+    files = []
+    for resource in system_database.get_files():
+        if not _resource_allowed(user, resource):
+            continue
+        try:
+            interceptor.validate_file(resource["filename"])
+        except (FileNotFoundError, PermissionError):
+            continue
+        files.append(resource)
+    return files
+
 
 # ============================================================
 # SYSTEM COMPONENTS
 # ============================================================
 
-interceptor = FileInterceptor()
+interceptor = FileInterceptor(os.environ.get("ADCS_ORIGINALS_PATH", "data/originals"))
+
+# One clock boundary keeps feature windows and persisted access events aligned;
+# tests may inject a deterministic clock without changing production behavior.
+application_clock = datetime.now
 
 risk_engine = RiskEngine()
 
 behavior_database = BehaviorDatabase()
 
+system_database = SystemDatabase()
+
+feedback_database = FeedbackDatabase()
+
 feature_engine = FeatureEngine(
-    behavior_database
+    behavior_database,
+    system_database,
+    clock=lambda: application_clock(),
+    feedback_database=feedback_database,
 )
+
+location_provider = NetworkLocationProvider()
+timezone_provider = LocationTimezoneProvider()
 
 decision_engine = DecisionEngine()
 
-deception_engine = DeceptionEngine()
+policy_engine = PolicyEngine(
+    decision_engine
+)
+
+deception_engine = DeceptionEngine(
+    os.environ.get("ADCS_DECOYS_PATH", str(Path(__file__).resolve().parents[3] / "data" / "decoys"))
+)
 
 trace_database = TraceDatabase()
 
@@ -80,24 +290,65 @@ trace_monitor = TraceMonitor(
 
 alert_database = AlertDatabase()
 
-system_database = SystemDatabase()
-
 trust_database = TrustDatabase()
 
 trust_engine = TrustEngine(
     trust_database
 )
 
+feedback_engine = FeedbackEngine(
+    feedback_database,
+    trust_engine
+)
+
+
+def _load_trust_context(username: str) -> tuple[float, dict]:
+    """Load and validate persisted trust before evaluating an access request."""
+    try:
+        trust_value = trust_engine.get_trust(username)
+        monitoring_profile = trust_engine.monitoring_profile(trust_value)
+    except (TypeError, ValueError, OverflowError, sqlite3.Error) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Trust context is temporarily unavailable.",
+        ) from error
+    return float(trust_value), monitoring_profile
+
+
+def _load_decision_thresholds() -> dict[str, float]:
+    """Read and validate the persisted thresholds before committing a decision."""
+    try:
+        stored_settings = system_database.get_settings()
+        thresholds = {
+            "risk_threshold_moderate": float(stored_settings.get("risk_threshold_moderate", {}).get("value", 0.40)),
+            "risk_threshold_high": float(stored_settings.get("risk_threshold_high", {}).get("value", 0.70)),
+            "suspicious_anomaly_threshold": float(stored_settings.get("suspicious_anomaly_threshold", {}).get("value", 0.95)),
+            "high_anomaly_threshold": float(stored_settings.get("high_anomaly_threshold", {}).get("value", 0.99)),
+        }
+    except (sqlite3.Error, AttributeError, TypeError, ValueError, OverflowError) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Policy configuration is unavailable or invalid.",
+        ) from error
+
+    if not (0.0 < thresholds["risk_threshold_moderate"] < thresholds["risk_threshold_high"] <= 1.0):
+        raise HTTPException(status_code=503, detail="Risk policy configuration is invalid.")
+    if not (0.0 <= thresholds["suspicious_anomaly_threshold"] < thresholds["high_anomaly_threshold"] <= 1.0):
+        raise HTTPException(status_code=503, detail="Behavior policy configuration is invalid.")
+    return thresholds
+
 
 # ============================================================
-# HEALTH CHECK
+# HEALTH
 # ============================================================
 
 @app.get("/health")
 def health():
 
     return {
+
         "status": "ok",
+
         "service": "adcs"
     }
 
@@ -107,17 +358,48 @@ def health():
 # ============================================================
 
 @app.post("/files/access")
-def access_file(request: FileAccessRequest):
+def access_file(
+    request: FileAccessRequest,
+    http_request: Request,
+    current_user: dict = Depends(require_user)
+):
+
+    generated_response_path = None
 
     try:
 
         # ----------------------------------------------------
-        # 1. INTERCEPT FILE REQUEST
+        # 1. INTERCEPT FILE REQUEST (IDENTITY FROM SESSION)
         # ----------------------------------------------------
 
+        request.username = current_user["username"]
+        # Device is taken from the server-side account record. A body-supplied
+        # device label is not trusted as an identity or authorization signal.
+        request.device = current_user.get("device") or "registered-device"
+        try:
+            resource = system_database.get_file_by_filename(request.filename)
+        except Exception as error:
+            raise HTTPException(
+                status_code=503,
+                detail="Protected resource metadata is temporarily unavailable.",
+            ) from error
+        if resource is None or not _resource_allowed(current_user, resource):
+            audit(
+                actor=current_user["username"],
+                action="RESOURCE_ACCESS_DENIED",
+                target=Path(request.filename).name,
+                detail="Resource is unavailable or access is not permitted.",
+                status="DENIED"
+            )
+            raise HTTPException(status_code=404, detail="Access unavailable.")
+        request_id = f"req-{uuid.uuid4().hex[:12]}"
+
         access_request = interceptor.intercept(
+
             request.filename,
+
             request.username,
+
             request.device
         )
 
@@ -126,49 +408,37 @@ def access_file(request: FileAccessRequest):
         # 2. CALCULATE BEHAVIORAL FEATURES
         # ----------------------------------------------------
 
-        features = feature_engine.calculate_features(
-            request.username,
-            request.device,
-            request.filename
+        request_location = location_provider.resolve(
+            http_request.client.host if http_request.client else None,
+            http_request.headers.get("x-forwarded-for"),
         )
-
-
-        print()
-        print("======================================")
-        print("BEHAVIORAL FEATURES")
-        print("======================================")
-
-        print(
-            "Time Deviation       :",
-            features["time_deviation"]
+        registered_location = current_user.get("location")
+        timezone_name = (
+            timezone_provider.resolve(request_location)
+            or timezone_provider.resolve(registered_location)
         )
-
-        print(
-            "Device Consistency   :",
-            features["device_consistency"]
+        timezone_source = (
+            "network_location" if request_location and timezone_provider.resolve(request_location)
+            else "account_location" if timezone_provider.resolve(registered_location)
+            else None
         )
-
-        print(
-            "Access Frequency     :",
-            features["access_frequency"]
-        )
-
-        print(
-            "File Sensitivity     :",
-            features["file_sensitivity"]
-        )
-
-        print(
-            "Location Consistency :",
-            features["location_consistency"]
-        )
-
-        print(
-            "Anomaly Score        :",
-            features["anomaly_score"]
-        )
-
-        print("======================================")
+        trust_value, monitoring_profile = _load_trust_context(request.username)
+        try:
+            features = feature_engine.calculate_features(
+                request.username,
+                request.device,
+                request.filename,
+                request_location=request_location,
+                expected_location=registered_location,
+                timezone_name=timezone_name,
+                monitoring_refresh_interval=monitoring_profile["model_refresh_after_new_events"],
+                registered_sensitivity=resource["sensitivity"],
+            )
+        except FeatureDataUnavailable as error:
+            raise HTTPException(
+                status_code=503,
+                detail="Resource risk context is temporarily unavailable.",
+            ) from error
 
 
         # ----------------------------------------------------
@@ -181,12 +451,10 @@ def access_file(request: FileAccessRequest):
 
 
         # ----------------------------------------------------
-        # 4. GET USER TRUST
+        # 4. TRUST AND MONITORING INTENSITY
         # ----------------------------------------------------
-
-        trust_value = trust_engine.get_trust(
-            request.username
-        )
+        # Trust was loaded before feature extraction so it can select the
+        # model-refresh cadence without suppressing any request evaluation.
 
 
         # ----------------------------------------------------
@@ -194,9 +462,13 @@ def access_file(request: FileAccessRequest):
         # ----------------------------------------------------
 
         effective_risk = trust_engine.apply_trust(
+
             risk_score,
+
             trust_value
         )
+
+        thresholds = _load_decision_thresholds()
 
 
         # ----------------------------------------------------
@@ -204,106 +476,76 @@ def access_file(request: FileAccessRequest):
         # ----------------------------------------------------
 
         risk_level = risk_engine.get_risk_level(
-            effective_risk
+            effective_risk,
+            medium_threshold=thresholds["risk_threshold_moderate"],
+            high_threshold=thresholds["risk_threshold_high"]
         )
 
 
         # ----------------------------------------------------
-        # 7. DETERMINE RESPONSE
+        # 7. BASELINE DECISION
         # ----------------------------------------------------
 
-        response_mode = decision_engine.decide(
-            effective_risk
-        )
+        baseline_decision = decision_engine.decide(
 
-
-        # ----------------------------------------------------
-        # 8. SAVE ACCESS EVENT
-        # ----------------------------------------------------
-
-        event = AccessEvent(
-            username=request.username,
-            device=request.device,
-            filename=request.filename,
-            timestamp=datetime.now(),
-            risk_score=risk_score,
-            risk_level=risk_level
-        )
-
-        behavior_database.save_event(
-            event
+            effective_risk,
+            moderate_threshold=thresholds["risk_threshold_moderate"],
+            high_threshold=thresholds["risk_threshold_high"]
         )
 
 
         # ----------------------------------------------------
-        # 9. UPDATE USER TRUST
+        # 8. POLICY ENGINE
         # ----------------------------------------------------
 
-        new_trust = trust_engine.update_trust(
-            request.username,
-            risk_score
+        policy_result = policy_engine.evaluate(
+
+            features,
+
+            effective_risk,
+
+            trust_value,
+            thresholds
         )
 
 
-        # ----------------------------------------------------
-        # 10. PRINT RISK EVALUATION
-        # ----------------------------------------------------
+        response_mode = policy_result[
+            "response_mode"
+        ]
 
-        print()
-        print("======================================")
-        print("RISK EVALUATION")
-        print("======================================")
 
-        print(
-            "User          :",
-            request.username
-        )
+        policy_name = policy_result[
+            "policy"
+        ]
 
-        print(
-            "File          :",
-            request.filename
-        )
 
-        print(
-            "Raw Risk      :",
-            risk_score
-        )
+        policy_reason = policy_result[
+            "reason"
+        ]
 
-        print(
-            "Trust Value   :",
-            trust_value
-        )
-
-        print(
-            "Effective Risk:",
-            effective_risk
-        )
-
-        print(
-            "Risk Level    :",
-            risk_level
-        )
-
-        print(
-            "Response Mode :",
-            response_mode
-        )
-
-        print(
-            "New Trust     :",
-            new_trust
-        )
-
-        print("======================================")
+        if response_mode == "DECOY" and risk_level != "HIGH":
+            risk_level = "HIGH"
+        elif response_mode == "MODIFIED" and risk_level == "LOW":
+            risk_level = "MEDIUM"
 
 
         # ----------------------------------------------------
-        # 11. VALIDATE FILE
+        # 10. VALIDATE FILE
         # ----------------------------------------------------
 
         file_path = interceptor.validate_file(
+
             request.filename
         )
+
+
+        # ----------------------------------------------------
+        # VARIABLES FOR FINAL RESPONSE
+        # ----------------------------------------------------
+
+        response_path = file_path
+
+        trace_id = None
 
 
         # ====================================================
@@ -312,133 +554,244 @@ def access_file(request: FileAccessRequest):
 
         if response_mode == "ORIGINAL":
 
-            return FileResponse(
-                path=file_path,
-                filename=file_path.name,
-                headers={
-                    "X-ADCS-Risk-Score": str(
-                        risk_score
-                    ),
-                    "X-ADCS-Effective-Risk": str(
-                        effective_risk
-                    ),
-                    "X-ADCS-Trust": str(
-                        new_trust
-                    ),
-                    "X-ADCS-Risk-Level": risk_level,
-                    "X-ADCS-Response-Mode": response_mode
-                }
-            )
+            response_path = file_path
 
 
         # ====================================================
         # MODIFIED RESPONSE
         # ====================================================
 
-        if response_mode == "MODIFIED":
+        elif response_mode == "MODIFIED":
 
-            modified_path, trace_id = (
-                deception_engine.generate_modified_file(
-                    file_path
-                )
-            )
-
-
-            trace_database.save_trace(
-                trace_id,
-                request.username,
-                file_path.name,
-                modified_path.name,
-                response_mode
-            )
+            try:
+                modified_path, trace_id = deception_engine.generate_modified_file(file_path)
+            except ValueError:
+                audit(request.username, "CONTENT_TRANSFORM_FAILED", request.filename, "No safe modified response could be generated.", "FAILED")
+                raise HTTPException(status_code=503, detail="A safe modified response is unavailable for this file type.")
 
 
-            return FileResponse(
-                path=modified_path,
-                filename=modified_path.name,
-                headers={
-                    "X-ADCS-Risk-Score": str(
-                        risk_score
-                    ),
-                    "X-ADCS-Effective-Risk": str(
-                        effective_risk
-                    ),
-                    "X-ADCS-Trust": str(
-                        new_trust
-                    ),
-                    "X-ADCS-Risk-Level": risk_level,
-                    "X-ADCS-Response-Mode": response_mode,
-                    "X-ADCS-Trace-ID": trace_id
-                }
-            )
+            response_path = modified_path
+            generated_response_path = modified_path
 
 
         # ====================================================
         # DECOY RESPONSE
         # ====================================================
 
-        if response_mode == "DECOY":
+        elif response_mode == "DECOY":
 
-            decoy_path, trace_id = (
-                deception_engine.generate_decoy(
-                    file_path
-                )
+            try:
+                decoy_path, trace_id = deception_engine.generate_decoy(file_path)
+            except ValueError:
+                audit(request.username, "CONTENT_TRANSFORM_FAILED", request.filename, "No safe decoy response could be generated.", "FAILED")
+                raise HTTPException(status_code=503, detail="A safe decoy response is unavailable for this file type.")
+
+
+            response_path = decoy_path
+            generated_response_path = decoy_path
+
+
+        else:
+
+            raise HTTPException(
+
+                status_code=500,
+
+                detail="Unknown response mode."
             )
 
 
-            trace_database.save_trace(
-                trace_id,
+        # ----------------------------------------------------
+        # 11. CREATE COMPLETE ACCESS EVENT
+        # ----------------------------------------------------
+
+        event = AccessEvent(
+
+            username=request.username,
+
+            device=request.device,
+
+            filename=request.filename,
+
+            timestamp=application_clock(),
+
+            risk_score=risk_score,
+
+            risk_level=risk_level,
+
+            trust_value=trust_value,
+
+            effective_risk=effective_risk,
+
+            baseline_decision=baseline_decision,
+
+            policy_name=policy_name,
+
+            policy_reason=policy_reason,
+
+            response_mode=response_mode,
+
+            trace_id=trace_id,
+
+            request_id=request_id,
+
+            feature_snapshot={
+                "scores": {
+                    name: features[name]
+                    for name in (
+                        "time_deviation",
+                        "device_consistency",
+                        "access_frequency",
+                        "post_deception_retry",
+                        "file_sensitivity",
+                        "location_consistency",
+                        "anomaly_score",
+                    )
+                },
+                "availability": features["feature_availability"],
+                "policy_thresholds": thresholds,
+                "model": features.get("model_provenance", {"status": "UNAVAILABLE", "model_version": None}),
+                "context": {
+                    "timezone_name": features.get("timezone_name"),
+                    "timezone_source": timezone_source,
+                    "local_hour": features.get("local_hour"),
+                },
+                    "monitoring": monitoring_profile,
+                "history_count": features["history_count"],
+                "first_access_to_resource": features["first_access_to_resource"],
+            }
+        )
+
+
+        # ----------------------------------------------------
+        # 12. SAVE ACCESS EVENT
+        # ----------------------------------------------------
+
+        # Persist the decision event, trace, EW trust update, and audit record
+        # atomically. Updated trust affects subsequent requests only.
+        def persist_request_state(connection, persisted_event_id):
+            trust_engine.update_trust_from_risk(
                 request.username,
-                file_path.name,
-                decoy_path.name,
-                response_mode
+                risk_score,
+                connection=connection,
+            )
+            if trace_id is not None:
+                trace_database.save_trace(
+                    trace_id,
+                    request.username,
+                    file_path.name,
+                    response_path.name,
+                    response_mode,
+                    connection=connection,
+                )
+            audit(
+                actor=request.username,
+                action="ADCS_RESPONSE_DECISION",
+                target=file_path.name,
+                detail=(
+                    f"request_id={request_id}; event_id={persisted_event_id}; "
+                    f"response_mode={response_mode}; policy={policy_name}"
+                ),
+                status="SUCCESS",
+                connection=connection,
             )
 
-
-            return FileResponse(
-                path=decoy_path,
-                filename=decoy_path.name,
-                headers={
-                    "X-ADCS-Risk-Score": str(
-                        risk_score
-                    ),
-                    "X-ADCS-Effective-Risk": str(
-                        effective_risk
-                    ),
-                    "X-ADCS-Trust": str(
-                        new_trust
-                    ),
-                    "X-ADCS-Risk-Level": risk_level,
-                    "X-ADCS-Response-Mode": response_mode,
-                    "X-ADCS-Trace-ID": trace_id
-                }
-            )
-
-
-        # ----------------------------------------------------
-        # UNKNOWN RESPONSE
-        # ----------------------------------------------------
-
-        raise HTTPException(
-            status_code=500,
-            detail="Unknown response mode."
+        event_id = behavior_database.save_event(
+            event,
+            transaction_hook=persist_request_state,
         )
 
 
-    except FileNotFoundError as error:
+        # ----------------------------------------------------
+        # 13. RESPONSE HEADERS (STRIPPED FOR NORMAL USER ROLE)
+        # ----------------------------------------------------
+
+        headers = {}
+
+        if current_user.get("role") in ("ANALYST", "ADMIN"):
+
+            headers = {
+
+                "X-ADCS-Risk-Score": str(
+                    risk_score
+                ),
+
+                "X-ADCS-Effective-Risk": str(
+                    effective_risk
+                ),
+
+                "X-ADCS-Trust": str(
+                    trust_value
+                ),
+
+                "X-ADCS-Risk-Level": risk_level,
+
+                "X-ADCS-Baseline-Decision":
+                    baseline_decision,
+
+                "X-ADCS-Policy":
+                    policy_name,
+
+                "X-ADCS-Response-Mode":
+                    response_mode
+            }
+
+
+            if trace_id is not None:
+                headers["X-ADCS-Trace-ID"] = trace_id
+
+
+
+        # ----------------------------------------------------
+        # 15. RETURN FILE
+        # ----------------------------------------------------
+
+        response_class = GeneratedArtifactResponse if generated_response_path is not None else FileResponse
+        return response_class(
+            path=response_path,
+            filename=response_path.name,
+            headers=headers,
+        )
+
+
+    except FileNotFoundError:
+
+        if generated_response_path is not None:
+            try:
+                Path(generated_response_path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
         raise HTTPException(
+
             status_code=404,
-            detail=str(error)
+
+            detail="Requested file is unavailable"
         )
 
 
-    except PermissionError as error:
+    except PermissionError:
+
+        if generated_response_path is not None:
+            try:
+                Path(generated_response_path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
         raise HTTPException(
+
             status_code=403,
-            detail=str(error)
+
+            detail="Requested file is not accessible"
         )
+
+    except Exception:
+        if generated_response_path is not None:
+            try:
+                Path(generated_response_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
 
 
 # ============================================================
@@ -446,33 +799,246 @@ def access_file(request: FileAccessRequest):
 # ============================================================
 
 @app.get("/users")
-def get_users():
-
+def get_users(current_user: dict = Depends(require_admin)):
     users = system_database.get_users()
-
     return {
         "count": len(users),
         "users": users
     }
 
 
+@app.get("/users/login-locations")
+def get_user_login_locations(current_user: dict = Depends(require_admin)):
+    locations = list_latest_login_locations()
+    return {"count": len(locations), "locations": locations}
+
+
+@app.get("/users/{user_id}")
+def get_user_by_id(user_id: int, current_user: dict = Depends(require_admin)):
+    user = system_database.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"user": user}
+
+
 @app.post("/users")
 def create_user(
-    request: UserRequest
+    request: UserRequest,
+    current_user: dict = Depends(require_recent_step_up)
 ):
+    from adcs.api.auth import hash_password, encrypt_totp_secret
+    import pyotp
+    if request.password:
+        raise HTTPException(status_code=400, detail="Supply no password; ADCS generates a one-time temporary credential.")
+    plain_pw = secrets.token_urlsafe(24)
+    pw_hash = hash_password(plain_pw)
+    temporary_expires_at = (datetime.now().astimezone() + __import__("datetime").timedelta(hours=24)).isoformat()
 
-    system_database.add_user(
-        request.username,
-        request.role,
-        request.department,
-        request.device,
-        request.location
-    )
+    if request.role not in {"USER", "ANALYST", "ADMIN"}:
+        raise HTTPException(status_code=422, detail="Unsupported role.")
+    if request.account_status != "ACTIVE":
+        raise HTTPException(status_code=422, detail="New accounts must be created ACTIVE and receive a temporary credential.")
+    if not 0 <= request.sensitivity_ceiling <= 1:
+        raise HTTPException(status_code=422, detail="Sensitivity ceiling must be between 0 and 1.")
+    if not isinstance(request.resource_scope, str) or not request.resource_scope.strip():
+        raise HTTPException(status_code=422, detail="Resource scope must be a non-empty explicit value.")
 
+    mfa_required = request.mfa_required or request.role == "ADMIN"
+
+    try:
+        u_id = system_database.add_user(
+            username=request.username,
+            role=request.role,
+            department=request.department,
+            device=request.device,
+            location=request.location,
+            full_name=request.full_name,
+            email=request.email,
+            password_hash=pw_hash,
+            account_status=request.account_status,
+            must_change_password=1,
+            mfa_enabled=1 if mfa_required else 0,
+            sensitivity_ceiling=request.sensitivity_ceiling,
+            resource_scope=request.resource_scope,
+            temporary_password_expires_at=temporary_expires_at,
+            mfa_secret_encrypted=None,
+            transaction_hook=lambda connection, created_id, formatted_uid: audit(
+                actor=current_user["username"],
+                action="USER_CREATED",
+                target=request.username,
+                detail=f"Created user {request.username} ({formatted_uid}) with role {request.role}",
+                status="OK",
+                connection=connection,
+            ),
+        )
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="Username already exists.")
+
+    formatted_uid = f"ADCS-U-{u_id:06d}"
     return {
         "message": "User created successfully",
-        "username": request.username
+        "username": request.username,
+        "user_id": formatted_uid,
+        "temporary_password": plain_pw,
     }
+
+
+@app.patch("/users/{user_id}")
+def update_user(
+    user_id: int,
+    data: UserUpdateSchema,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    target_user = system_database.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    updates = data.model_dump(exclude_unset=True)
+    if "account_status" in updates and updates["account_status"] not in {"ACTIVE", "DISABLED"}:
+        raise HTTPException(status_code=422, detail="Account status must be ACTIVE or DISABLED.")
+    if "role" in updates and updates["role"] not in {"USER", "ANALYST", "ADMIN"}:
+        raise HTTPException(status_code=422, detail="Unsupported role.")
+    if "resource_scope" in updates and (
+        not isinstance(updates["resource_scope"], str) or not updates["resource_scope"].strip()
+    ):
+        raise HTTPException(status_code=422, detail="Resource scope must be a non-empty explicit value.")
+
+    def update_user_and_audit(connection):
+        if updates:
+            connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
+        audit(
+            actor=current_user["username"], action="USER_UPDATED",
+            target=target_user["username"], detail=f"Updated user ID {user_id}",
+            status="OK", connection=connection,
+        )
+
+    system_database.update_user(
+        user_id,
+        updates,
+        transaction_hook=update_user_and_audit,
+    )
+    return {"message": "User updated successfully", "user_id": user_id}
+
+
+@app.post("/users/{user_id}/disable")
+def disable_user_route(
+    user_id: int,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    target_user = system_database.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    def disable_user_and_audit(connection):
+        connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
+        audit(
+            actor=current_user["username"], action="USER_DISABLED",
+            target=target_user["username"], detail=f"Disabled user {target_user['username']}",
+            status="OK", connection=connection,
+        )
+
+    system_database.deactivate_user(
+        user_id,
+        transaction_hook=disable_user_and_audit,
+    )
+    return {"message": "User disabled successfully", "user_id": user_id}
+
+
+@app.post("/users/{user_id}/enable")
+def enable_user_route(
+    user_id: int,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    target_user = system_database.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    def enable_user_and_audit(connection):
+        connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
+        audit(
+            actor=current_user["username"], action="USER_ENABLED",
+            target=target_user["username"], detail=f"Enabled user {target_user['username']}",
+            status="OK", connection=connection,
+        )
+
+    system_database.activate_user(
+        user_id,
+        transaction_hook=enable_user_and_audit,
+    )
+    return {"message": "User enabled successfully", "user_id": user_id}
+
+
+@app.post("/users/{user_id}/reset-password")
+def reset_user_password_route(
+    user_id: int,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    target_user = system_database.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    from adcs.api.auth import hash_password
+    temp_pw = secrets.token_urlsafe(24)
+    pw_hash = hash_password(temp_pw)
+
+    expires_at = (datetime.now().astimezone() + __import__("datetime").timedelta(hours=24)).isoformat()
+
+    def reset_password_and_audit(connection):
+        connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
+        audit(
+            actor=current_user["username"], action="PASSWORD_RESET",
+            target=target_user["username"],
+            detail=f"Admin reset password for user {target_user['username']}",
+            status="OK", connection=connection,
+        )
+
+    system_database.update_user_security_fields(
+        user_id,
+        {
+            "password_hash": pw_hash,
+            "temporary_password_expires_at": expires_at,
+            "must_change_password": 1,
+        },
+        transaction_hook=reset_password_and_audit,
+    )
+    return {
+        "message": "Password reset successfully",
+        "temporary_password": temp_pw
+    }
+
+
+@app.post("/users/{user_id}/reset-mfa")
+def reset_user_mfa_route(
+    user_id: int,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    target_user = system_database.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    def reset_mfa_and_audit(connection):
+        connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
+        audit(
+            actor=current_user["username"], action="MFA_RESET",
+            target=target_user["username"],
+            detail=f"Admin reset MFA for user {target_user['username']}",
+            status="OK", connection=connection,
+        )
+
+    system_database.update_user_security_fields(
+        user_id,
+        {"mfa_secret_encrypted": None, "mfa_enabled": 1},
+        transaction_hook=reset_mfa_and_audit,
+    )
+    return {"message": "MFA reset successfully"}
+
+
+@app.delete("/users/{user_id}")
+def deactivate_user(
+    user_id: int,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    return disable_user_route(user_id, current_user)
 
 
 # ============================================================
@@ -480,10 +1046,8 @@ def create_user(
 # ============================================================
 
 @app.get("/files")
-def get_files():
-
-    files = system_database.get_files()
-
+def get_files(current_user: dict = Depends(require_user)):
+    files = system_database.get_files() if current_user.get("role") == "ADMIN" else _list_user_files(current_user)
     return {
         "count": len(files),
         "files": files
@@ -492,120 +1056,230 @@ def get_files():
 
 @app.post("/files")
 def register_file(
-    request: FileRegistrationRequest
+    request: FileRegistrationRequest,
+    current_user: dict = Depends(require_recent_step_up)
 ):
-
-    system_database.add_file(
-        request.filename,
-        request.owner_department,
-        request.sensitivity,
-        request.file_type
-    )
-
+    if not request.access_scope.strip():
+        raise HTTPException(status_code=422, detail="Resource access scope must be a non-empty explicit value.")
+    if request.status not in {"ENABLED", "DISABLED"}:
+        raise HTTPException(status_code=422, detail="Resource status must be ENABLED or DISABLED.")
+    try:
+        interceptor.validate_file(request.filename)
+        system_database.add_file(
+            request.filename,
+            request.owner_department,
+            request.sensitivity,
+            request.file_type,
+            request.access_scope,
+            request.status,
+            transaction_hook=lambda connection, created_id, resource_id: audit(
+                actor=current_user["username"], action="FILE_REGISTERED",
+                target=request.filename, detail=f"Registered file {request.filename}",
+                status="OK", connection=connection,
+            ),
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=422, detail="The selected file is not available in protected storage.")
+    except PermissionError:
+        raise HTTPException(status_code=422, detail="The selected file is outside protected storage.")
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="A resource with that name is already registered.")
     return {
         "message": "File registered successfully",
         "filename": request.filename
     }
 
 
+@app.patch("/files/{file_id}")
+def update_file(
+    file_id: int,
+    data: FileUpdateSchema,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    updates = data.model_dump(exclude_unset=True)
+    if "access_scope" in updates and (
+        not isinstance(updates["access_scope"], str) or not updates["access_scope"].strip()
+    ):
+        raise HTTPException(status_code=422, detail="Resource access scope must be a non-empty explicit value.")
+    if "status" in updates and updates["status"] not in {"ENABLED", "DISABLED"}:
+        raise HTTPException(status_code=422, detail="Resource status must be ENABLED or DISABLED.")
+    if system_database.get_file_by_id(file_id) is None:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    system_database.update_file(
+        file_id,
+        updates,
+        transaction_hook=lambda connection: audit(
+            actor=current_user["username"], action="FILE_UPDATED",
+            target=str(file_id), detail=f"Updated file ID {file_id}",
+            status="OK", connection=connection,
+        ),
+    )
+    return {"message": "File updated successfully", "file_id": file_id}
+
+
+@app.delete("/files/{file_id}")
+def delete_file(
+    file_id: int,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    if system_database.get_file_by_id(file_id) is None:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    system_database.delete_file(
+        file_id,
+        transaction_hook=lambda connection: audit(
+            actor=current_user["username"], action="FILE_DELETED",
+            target=str(file_id), detail=f"Deleted file ID {file_id}",
+            status="OK", connection=connection,
+        ),
+    )
+    return {"message": "File deleted successfully", "file_id": file_id}
+
+
 # ============================================================
-# TRACE DETECTION
+# TRACES
+# ============================================================
+
+@app.get("/traces")
+def get_traces(current_user: dict = Depends(require_analyst)):
+    traces = trace_database.get_all_traces()
+    for trace in traces:
+        correlation = behavior_database.get_event_correlation_by_trace_id(trace["trace_id"])
+        trace["request_id"] = correlation["request_id"] if correlation else None
+    return {
+        "count": len(traces),
+        "traces": traces
+    }
+
+
+# ============================================================
+# TRACE CHECK
 # ============================================================
 
 @app.post("/trace/check")
 def check_trace(
-    request: TraceCheckRequest
+    request: TraceCheckRequest,
+    current_user: dict = Depends(require_analyst)
 ):
 
     results = trace_monitor.check_text(
         request.content
     )
 
-
     if len(results) == 0:
-
         return {
             "detected": False,
             "message": "No registered ADCS trace ID detected."
         }
 
-
     alerts = []
 
-
-    print()
-    print("======================================")
-    print("!!! DECEPTION TRACE DETECTED !!!")
-    print("======================================")
-
-
     for result in results:
-
         record = result["record"]
 
+        prior_alert = alert_database.get_alert_by_trace_id(result["trace_id"])
+        if record.get("status") == "DETECTED" and prior_alert:
+            alerts.append({
+                "alert_id": prior_alert["id"],
+                "trace_id": prior_alert["trace_id"],
+                "username": prior_alert["username"],
+                "original_filename": prior_alert["original_filename"],
+                "generated_filename": prior_alert["generated_filename"],
+                "request_id": (behavior_database.get_event_correlation_by_trace_id(result["trace_id"]) or {}).get("request_id"),
+                "severity": prior_alert["severity"],
+                "status": prior_alert["status"],
+                "duplicate": True
+            })
+            continue
 
-        # ----------------------------------------------------
-        # CREATE SECURITY ALERT
-        # ----------------------------------------------------
-
-        alert_id = alert_database.create_alert(
-            alert_type="DECEPTION_TRACE_DETECTED",
-            trace_id=result["trace_id"],
-            username=record["username"],
-            original_filename=record["original_filename"],
-            generated_filename=record["generated_filename"],
-            severity="HIGH"
+        event_id = behavior_database.get_event_by_trace_id(
+            result["trace_id"]
         )
+        correlation = behavior_database.get_event_correlation_by_trace_id(result["trace_id"])
+        connection = sqlite3.connect(system_database.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            # A concurrent checker may have completed this trace after the
+            # initial read. Recheck under the write lock before creating rows.
+            prior_alert_row = connection.execute(
+                "SELECT id FROM security_alerts WHERE trace_id = ? ORDER BY id DESC LIMIT 1",
+                (result["trace_id"],),
+            ).fetchone()
+            current_trace = connection.execute(
+                "SELECT status FROM trace_records WHERE trace_id = ?",
+                (result["trace_id"],),
+            ).fetchone()
+            if current_trace and current_trace[0] == "DETECTED" and prior_alert_row:
+                connection.rollback()
+                prior_alert = alert_database.get_alert_by_id(prior_alert_row[0])
+                alerts.append({
+                    "alert_id": prior_alert["id"],
+                    "trace_id": prior_alert["trace_id"],
+                    "request_id": correlation["request_id"] if correlation else None,
+                    "username": prior_alert["username"],
+                    "original_filename": prior_alert["original_filename"],
+                    "generated_filename": prior_alert["generated_filename"],
+                    "severity": prior_alert["severity"],
+                    "status": prior_alert["status"],
+                    "duplicate": True,
+                })
+                continue
 
+            alert_id = alert_database.create_alert(
+                alert_type="DECEPTION_TRACE_DETECTED",
+                trace_id=result["trace_id"],
+                username=record["username"],
+                original_filename=record["original_filename"],
+                generated_filename=record["generated_filename"],
+                severity="HIGH",
+                connection=connection,
+            )
+            trace_updated = trace_database.update_status(
+                result["trace_id"], "DETECTED", connection=connection
+            )
+            if not trace_updated:
+                raise ValueError("The registered trace could not be updated.")
+            feedback_result = feedback_engine.process_feedback(
+                username=record["username"],
+                feedback_type="TRACE_DETECTED",
+                event_id=event_id,
+                trace_id=result["trace_id"],
+                details="ADCS deception trace was detected.",
+                connection=connection,
+                transaction_hook=lambda conn, feedback_id: audit(
+                    actor=current_user["username"],
+                    action="TRACE_DETECTED",
+                    target=result["trace_id"],
+                    detail=(
+                        f"Trace detected for request "
+                        f"{correlation['request_id'] if correlation else 'unknown'}; "
+                        f"event={event_id}; feedback={feedback_id}; alert={alert_id}."
+                    ),
+                    status="OK",
+                    connection=conn,
+                ),
+            )
+            connection.commit()
+        except Exception as error:
+            connection.rollback()
+            if isinstance(error, ValueError):
+                raise HTTPException(status_code=409, detail=str(error))
+            raise
+        finally:
+            connection.close()
 
         alert = {
             "alert_id": alert_id,
             "trace_id": result["trace_id"],
+            "request_id": correlation["request_id"] if correlation else None,
             "username": record["username"],
             "original_filename": record["original_filename"],
             "generated_filename": record["generated_filename"],
             "severity": "HIGH",
-            "status": "OPEN"
+            "status": "OPEN",
+            "trust_after_feedback": feedback_result["new_trust"]
         }
 
-
-        alerts.append(
-            alert
-        )
-
-
-        print(
-            "Alert ID :",
-            alert_id
-        )
-
-        print(
-            "Trace ID :",
-            result["trace_id"]
-        )
-
-        print(
-            "User     :",
-            record["username"]
-        )
-
-        print(
-            "Original :",
-            record["original_filename"]
-        )
-
-        print(
-            "Generated:",
-            record["generated_filename"]
-        )
-
-        print(
-            "Severity : HIGH"
-        )
-
-
-    print("======================================")
-
+        alerts.append(alert)
 
     return {
         "detected": True,
@@ -614,18 +1288,112 @@ def check_trace(
 
 
 # ============================================================
+# CANARY / HONEYTOKEN EXPLORER TRIGGERS
+# ============================================================
+
+class CanaryTriggerRequest(BaseModel):
+    filename: str = "Confidential_Executive_Payroll.docx"
+    source: str = "Windows File Explorer"
+    username: str = "workstation_insider"
+    trace_id: str | None = None
+
+
+@app.post("/canary/trigger")
+def trigger_canary_post(data: CanaryTriggerRequest):
+    trace_id = data.trace_id or f"CANARY-{secrets.token_hex(4).upper()}"
+    alert_id = alert_database.create_alert(
+        alert_type="CANARY_HONEYTOKEN_ACCESSED",
+        trace_id=trace_id,
+        username=data.username,
+        original_filename=data.filename,
+        generated_filename="canary_decoy_open",
+        severity="CRITICAL",
+    )
+    audit(
+        actor=data.username,
+        action="CANARY_HONEYTOKEN_TRIGGERED",
+        target=data.filename,
+        detail=f"Honeytoken decoy accessed via {data.source}; trace={trace_id}; alert={alert_id}",
+        status="ALERT",
+    )
+    return {
+        "status": "ALERT_TRIGGERED",
+        "alert_id": alert_id,
+        "trace_id": trace_id,
+        "filename": data.filename,
+        "message": f"Canary honeytoken '{data.filename}' access detected via {data.source}.",
+    }
+
+
+@app.get("/canary/trigger")
+def trigger_canary_get(
+    filename: str = "Confidential_Executive_Payroll.docx",
+    source: str = "Windows File Explorer (Web Beacon)",
+    username: str = "workstation_insider",
+    trace_id: str | None = None,
+):
+    req = CanaryTriggerRequest(filename=filename, source=source, username=username, trace_id=trace_id)
+    return trigger_canary_post(req)
+
+
+# ============================================================
 # ALERTS
 # ============================================================
 
 @app.get("/alerts")
-def get_alerts():
-
+def get_alerts(current_user: dict = Depends(require_analyst)):
     alerts = alert_database.get_alerts()
-
+    for alert in alerts:
+        correlation = behavior_database.get_event_correlation_by_trace_id(alert["trace_id"])
+        alert["request_id"] = correlation["request_id"] if correlation else None
     return {
         "count": len(alerts),
         "alerts": alerts
     }
+
+
+@app.get("/alerts/{alert_id}/history")
+def get_alert_status_history(
+    alert_id: int,
+    current_user: dict = Depends(require_analyst),
+):
+    if alert_database.get_alert_by_id(alert_id) is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    integrity = verify_audit_chain()
+    if not integrity.get("valid"):
+        raise HTTPException(status_code=503, detail="Alert history is unavailable because audit integrity could not be verified.")
+    history = system_database.get_alert_status_history(alert_id)
+    return {
+        "alert_id": alert_id,
+        "count": len(history),
+        "history": history,
+        "integrity_verified": True,
+    }
+
+
+@app.patch("/alerts/{alert_id}")
+def update_alert_status(
+    alert_id: int,
+    data: AlertStatusUpdateSchema,
+    current_user: dict = Depends(require_analyst)
+):
+    if data.status not in {"OPEN", "INVESTIGATING", "RESOLVED", "DISMISSED"}:
+        raise HTTPException(status_code=422, detail="Unsupported alert status.")
+    alert = alert_database.update_alert_status(
+        alert_id,
+        data.status,
+        transaction_hook=lambda connection, prior_status: audit(
+            actor=current_user["username"],
+            action="ALERT_STATUS_UPDATED",
+            target=str(alert_id),
+            detail=f"Alert status transition {prior_status} -> {data.status}",
+            status="OK",
+            connection=connection,
+        ),
+    )
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return alert
 
 
 # ============================================================
@@ -633,10 +1401,22 @@ def get_alerts():
 # ============================================================
 
 @app.get("/access-events")
-def get_access_events():
-
+def get_access_events(current_user: dict = Depends(require_user)):
     events = behavior_database.get_all_events()
-
+    if current_user.get("role") == "USER":
+        username = current_user.get("username")
+        events = [
+            {
+                "id": event["id"],
+                "request_id": event.get("request_id"),
+                "filename": event["filename"],
+                "timestamp": event["timestamp"],
+                "status": "COMPLETED",
+                "outcome": "Request completed",
+            }
+            for event in events
+            if event.get("username") == username
+        ]
     return {
         "count": len(events),
         "events": events
@@ -648,10 +1428,8 @@ def get_access_events():
 # ============================================================
 
 @app.get("/trust")
-def get_trust():
-
+def get_trust(current_user: dict = Depends(require_analyst)):
     trust_records = trust_database.get_all_trust()
-
     return {
         "count": len(trust_records),
         "trust": trust_records
@@ -659,109 +1437,168 @@ def get_trust():
 
 
 # ============================================================
-# SYSTEM STATISTICS
+# FEEDBACK
+# ============================================================
+
+@app.post("/feedback")
+def submit_feedback(
+    request: FeedbackRequest,
+    current_user: dict = Depends(require_analyst)
+):
+    if request.feedback_type not in {"MANUAL_SUSPICIOUS", "MANUAL_NORMAL"}:
+        raise HTTPException(status_code=400, detail="Analyst feedback must be an explicit manual assessment.")
+    if request.event_id is None:
+        raise HTTPException(status_code=422, detail="An access event is required for analyst feedback.")
+    event = behavior_database.get_event_identity(request.event_id)
+    if event is None or event["username"] != request.username:
+        raise HTTPException(status_code=404, detail="Access event not found.")
+    if request.trace_id and request.trace_id != event.get("trace_id"):
+        raise HTTPException(status_code=400, detail="Trace reference does not match the access event.")
+    try:
+        result = feedback_engine.process_feedback(
+            username=request.username,
+            feedback_type=request.feedback_type,
+            event_id=request.event_id,
+            trace_id=request.trace_id,
+            details=request.details,
+            transaction_hook=lambda connection, feedback_id: audit(
+                actor=current_user["username"],
+                action="ANALYST_FEEDBACK_SUBMITTED",
+                target=request.username,
+                detail=(
+                    f"Feedback record {feedback_id} ({request.feedback_type}) "
+                    f"was submitted for event {request.event_id}."
+                ),
+                status="OK",
+                connection=connection,
+            ),
+        )
+        return {
+            "message": "Feedback processed successfully",
+            "feedback": result
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/feedback")
+def get_feedback(current_user: dict = Depends(require_analyst)):
+    feedback = feedback_database.get_all_feedback()
+    return {
+        "count": len(feedback),
+        "feedback": feedback
+    }
+
+
+# ============================================================
+# SETTINGS
+# ============================================================
+
+@app.get("/settings")
+def get_settings(current_user: dict = Depends(require_admin)):
+    settings = system_database.get_settings()
+    return {"settings": settings}
+
+
+@app.patch("/settings")
+def update_settings(
+    data: SettingsUpdateSchema,
+    current_user: dict = Depends(require_recent_step_up)
+):
+    allowed = {
+        "risk_threshold_moderate",
+        "risk_threshold_high",
+        "suspicious_anomaly_threshold",
+        "high_anomaly_threshold",
+    }
+    unknown = set(data.settings) - allowed
+    if unknown:
+        raise HTTPException(status_code=400, detail="Unsupported setting.")
+
+    current = system_database.get_settings()
+    try:
+        values = {}
+        for key in allowed:
+            supplied = data.settings.get(key, current[key]["value"])
+            values[key] = float(supplied.get("value") if isinstance(supplied, dict) else supplied)
+    except (TypeError, ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="Policy thresholds must be numeric.")
+    if not (0.0 < values["risk_threshold_moderate"] < values["risk_threshold_high"] <= 1.0):
+        raise HTTPException(status_code=422, detail="Risk thresholds must satisfy 0 < moderate < high <= 1.")
+    if not (0.0 <= values["suspicious_anomaly_threshold"] < values["high_anomaly_threshold"] <= 1.0):
+        raise HTTPException(status_code=422, detail="Anomaly thresholds must satisfy 0 <= suspicious < high <= 1.")
+    settings = system_database.update_settings(
+        data.settings,
+        transaction_hook=lambda connection: audit(
+            actor=current_user["username"],
+            action="SETTINGS_UPDATED",
+            target="system",
+            detail="Updated policy thresholds: " + ", ".join(
+                f"{key}={values[key]:.6f}" for key in sorted(data.settings)
+            ),
+            status="OK",
+            connection=connection,
+        ),
+    )
+    policy_engine.update_thresholds(values)
+    return {"settings": settings}
+
+
+# ============================================================
+# AUDIT LOG
+# ============================================================
+
+@app.get("/audit-log")
+def get_audit_log(
+    limit: int = 100,
+    offset: int = 0,
+    current_user: dict = Depends(require_admin)
+):
+    result = system_database.get_audit_logs(limit=limit, offset=offset)
+    result["integrity"] = verify_audit_chain()
+    return result
+
+
+# ============================================================
+# STATISTICS
 # ============================================================
 
 @app.get("/stats")
-def get_stats():
-
+def get_stats(current_user: dict = Depends(require_analyst)):
     users = system_database.get_users()
-
     files = system_database.get_files()
-
     events = behavior_database.get_all_events()
-
     alerts = alert_database.get_alerts()
 
+    low_count = sum(1 for e in events if e.get("risk_level") == "LOW")
+    medium_count = sum(1 for e in events if e.get("risk_level") == "MEDIUM")
+    high_count = sum(1 for e in events if e.get("risk_level") == "HIGH")
 
-    # --------------------------------------------------------
-    # RISK COUNTERS
-    # --------------------------------------------------------
+    original_count = sum(1 for e in events if e.get("response_mode") == "ORIGINAL")
+    modified_count = sum(1 for e in events if e.get("response_mode") == "MODIFIED")
+    decoy_count = sum(1 for e in events if e.get("response_mode") == "DECOY")
 
-    low_count = 0
-    medium_count = 0
-    high_count = 0
-
-
-    # --------------------------------------------------------
-    # RESPONSE COUNTERS
-    # --------------------------------------------------------
-
-    original_count = 0
-    modified_count = 0
-    decoy_count = 0
-
-
-    # --------------------------------------------------------
-    # PROCESS EVENTS
-    # --------------------------------------------------------
-
-    for event in events:
-
-        if event["risk_level"] == "LOW":
-
-            low_count = low_count + 1
-
-
-        elif event["risk_level"] == "MEDIUM":
-
-            medium_count = medium_count + 1
-
-
-        elif event["risk_level"] == "HIGH":
-
-            high_count = high_count + 1
-
-
-        # ----------------------------------------------------
-        # RESPONSE COUNT
-        #
-        # Current AccessEvent schema does not yet store
-        # response_mode, so these counters will remain zero
-        # until that field is added to AccessEvent/database.
-        # ----------------------------------------------------
-
-        if "response_mode" in event:
-
-            if event["response_mode"] == "ORIGINAL":
-
-                original_count = original_count + 1
-
-
-            elif event["response_mode"] == "MODIFIED":
-
-                modified_count = modified_count + 1
-
-
-            elif event["response_mode"] == "DECOY":
-
-                decoy_count = decoy_count + 1
-
-
-    # --------------------------------------------------------
-    # RETURN STATISTICS
-    # --------------------------------------------------------
+    feedback_records = feedback_database.get_all_feedback()
+    trace_feedback_count = sum(1 for f in feedback_records if f.get("feedback_type") == "TRACE_DETECTED")
+    suspicious_feedback_count = sum(1 for f in feedback_records if f.get("feedback_type") == "MANUAL_SUSPICIOUS")
 
     return {
-
         "users": len(users),
-
         "files": len(files),
-
         "access_requests": len(events),
-
         "open_alerts": len(alerts),
-
         "risk": {
             "low": low_count,
             "medium": medium_count,
             "high": high_count
         },
-
         "responses": {
             "original": original_count,
             "modified": modified_count,
             "decoy": decoy_count
+        },
+        "feedback": {
+            "trace_detected": trace_feedback_count,
+            "manual_suspicious": suspicious_feedback_count
         }
-
     }

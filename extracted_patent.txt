@@ -1,0 +1,804 @@
+=== PAGE 1 ===
+Following information is required for drafting of patent application. 
+ 
+1. Full name, nationality and address of applicant(s): 
+ 
+Full Name Nationality Address 
+Vishwakarma Institute of 
+Technology 
+ 
+Indian 
+666, Upper Indiranagar, 
+Bibwewadi, Pune, 
+Maharashtra, India – 411 037 
+ 
+ 
+2. Full name (including middle name), nationality, address (VIT/VIIT address), mail id, 
+ and phone number of inventor(s):  
+ 
+  
+Full Name 
+(Including 
+middle name)  
+Nation
+ality 
+VIT/VIIT Address (Start 
+with full dept. name 
+followed by full institute 
+name)  
+Mail ID Phone No. 
+ 
+Prof. Naina 
+Kokate 
+IN Department of 
+Computer Engineering, 
+Vishwakarma Institute 
+of Technology, Pune 
+naina.kokate@vit.edu 9881710819 
+ 
+ 
+Amey Amol 
+Kulkarni 
+IN Department of 
+Computer Engineering, 
+Vishwakarma Institute 
+of Technology, Pune 
+ 
+Amey.1251070935@vit.edu 
+ 
+88301 20352 
+ 
+Aryan Sachin 
+Kulkarni 
+IN Department of 
+Computer Engineering, 
+Vishwakarma Institute 
+of Technology, Pune 
+  
+aryan.1251070850@vit.edu 
+ 
+95295 40992 
+ 
+Nachiket 
+Avinash 
+Kulkarni 
+ 
+IN 
+Department of 
+Computer Engineering, 
+Vishwakarma Institute 
+of Technology, Pune 
+Nachiket.1251070065@vit.edu  
+92721 59784 
+
+=== PAGE 2 ===
+ 
+Prathamesh 
+Vishal 
+Kulkarni 
+ 
+IN 
+ 
+Department of 
+Computer Engineering, 
+Vishwakarma Institute 
+of Technology, Pune 
+ 
+Prathamesh.1251070243@vit.edu 
+ 
+82080 19508 
+ 
+ 
+3. Title of the invention: 
+ 
+Adaptive Cyber Deception System Using AI 
+ 
+ 
+4. Technical field of the invention: 
+ 
+The present invention relates to the field of cybersecurity, specifically to secure file access control 
+and data protection systems.  
+ 
+More particularly, the invention pertains to a dynamic, behavior-based file access management 
+system that utilizes real-time interception and adaptive content delivery techniques to prevent 
+unauthorized data access and data exfiltration across heterogeneous storage environments. 
+ 
+5. Prior art: 
+ 
+ Existing technologies in cybersecurity include antivirus software, endpoint detection and 
+response (EDR) systems, and traditional access control mechanisms. These systems primarily 
+focus on detecting malicious software or enforcing static permissions and typically operate in 
+a reactive manner, allowing file access if no known threat is detected. Such systems do not 
+dynamically control, modify, or adapt file content at the time of access. 
+ 
+Deception-based systems such as honeypots and decoy files are also known. However, these 
+approaches rely on pre-created, static decoy files stored within the system. Such 
+implementations lack adaptability, consume additional storage resources, and are not integrated 
+into real-time file access workflows. Furthermore, they do not evaluate user behavior prior to 
+granting access and may be bypassed by attackers performing minimal or legitimate-looking 
+actions. 
+ 
+In addition, many existing systems utilize static trust models, where users are classified as 
+trusted or untrusted based on historical activity. Once a user is deemed trusted, monitoring 
+mechanisms are often reduced, creating a vulnerability where trusted users may later perform 
+malicious actions without detection. 
+ 
+ 
+ 
+ 
+ 
+
+=== PAGE 3 ===
+Further, conventional systems frequently rely on fixed rule-based anomaly detection, such as 
+flagging access attempts during predefined unusual hours (e.g., late-night activity). Such 
+approaches do not consider user-specific context, including geographic location or time zone 
+differences, resulting in a high rate of false positives in globally distributed organizational 
+environments. 
+ 
+Moreover, existing solutions often fail to effectively detect low-noise attacks, wherein an 
+attacker performs minimal actions, such as accessing a single sensitive file, thereby avoiding 
+traditional threshold-based detection mechanisms. 
+ 
+Advantage of the Present Invention:  
+The present invention overcomes the above limitations by introducing a dynamic, real-time 
+interception mechanism that evaluates file access requests using continuous behavioral analysis 
+and contextual parameters. 
+Unlike existing systems, the proposed invention: 
+● Eliminates reliance on static trust models by implementing continuous adaptive 
+verification, ensuring that all users, including previously trusted users, remain subject to 
+monitoring  
+● Incorporates context-aware evaluation, including user-specific behavioral patterns and 
+time-zone normalization, thereby reducing false positives in distributed environments  
+● Detects low-noise and insider attacks through fine-grained behavioral risk assessment 
+rather than threshold-based triggers  
+● Dynamically generates decoy or modified content on demand, eliminating the need for 
+persistent storage of static decoys  
+● Integrates seamlessly into the file access workflow, enabling proactive and adaptive data 
+protection 
+ 
+6. Object:  
+   
+  The primary object of the present invention is to provide a secure and adaptive file access 
+control system capable of preventing unauthorized data access and detecting malicious activities 
+in real time. 
+ 
+Another object of the invention is to eliminate the limitations of static trust-based systems by 
+implementing a continuous verification mechanism, wherein all users, including previously trusted 
+users, are subject to ongoing behavioral evaluation. 
+ 
+A further object of the invention is to provide a context-aware detection framework that evaluates 
+file access requests based on multiple parameters, including user behavior, access patterns, 
+geographic location, and time-zone-specific activity, thereby reducing false positives in globally 
+distributed environments. 
+ 
+Another object of the invention is to detect low-noise and insider threats, including scenarios where 
+minimal or seemingly legitimate actions are performed to access sensitive data. 
+ 
+An additional object of the invention is to dynamically generate decoy or modified file content at 
+the time of access, thereby preventing actual data exposure without requiring persistent storage of 
+decoy files. 
+
+=== PAGE 4 ===
+ 
+A further object of the invention is to optimize system resources by enabling on-demand decoy 
+generation and adaptive monitoring intensity, reducing storage and computational overhead 
+compared to conventional approaches. 
+ 
+Another object of the invention is to seamlessly integrate security mechanisms within the file 
+access workflow, enabling proactive rather than reactive data protection. 
+ 
+ 
+7. Synopsis:  
+ 
+ The present invention relates to a dynamic and adaptive file access control system designed 
+to enhance data security by intercepting file access requests in real time. The system comprises a 
+file access interception module, a behavioral risk evaluation engine, a decision-making unit, and a 
+dynamic content generation module. 
+ 
+Upon receiving a file access request, the system evaluates the request based on continuously 
+monitored user behavior, contextual parameters such as geographic location and time zone, and 
+historical access patterns. Based on a calculated risk score, the system selectively provides either 
+the original file or a dynamically generated decoy or modified version of the file. 
+ 
+The invention employs a continuous verification model, ensuring that all users, including 
+previously trusted users, are subject to adaptive monitoring. It further enables detection of low-
+noise and insider threats while reducing false positives in distributed environments. The dynamic 
+generation of decoy content eliminates the need for persistent storage of static decoy files, thereby 
+optimizing system resources and improving overall efficiency. 
+ 
+ 
+8. Brief description of drawings (if any): 
+ 
+  
+FIG. 1 illustrates the overall system architecture of the proposed Adaptive Cyber Deception 
+System. The figure depicts the interaction among the user device, file access interception module, 
+behavioural risk evaluation engine, decision engine, dynamic content generation module, and 
+storage environment . 
+ 
+ 
+FIG. 2 illustrates the operational workflow of the proposed adaptive file access control process. 
+The figure shows the sequence of receiving a file access request, performing behavioural and 
+contextual analysis, computing a risk score, selecting an appropriate response mode, and 
+delivering original, modified, or dynamically generated decoy content. 
+ 
+FIG. 3 illustrates the behavioural risk evaluation engine configured to analyse multiple 
+behavioural and contextual parameters for computation of a dynamic risk score. The figure 
+represents the integration of user behaviour, access patterns, contextual information, and 
+historical behavioural data into a unified risk evaluation process 
+ 
+FIG. 4 illustrates the decision engine configured to determine the appropriate response mode 
+
+=== PAGE 5 ===
+based on the computed behavioural risk score. The figure further depicts the adaptive feedback 
+mechanism used to continuously improve future decision-making. 
+ 
+FIG. 5 illustrates the dynamic content generation module configured to generate modified or 
+decoy file content in real time based on structural characteristics of the original file without 
+requiring persistent storage of decoy files. 
+ 
+FIG. 6 illustrates the progressive trust evaluation and continuous verification mechanism. The 
+figure depicts continuous monitoring of user activities together with behavioural feedback used 
+to dynamically update future risk evaluation. 
+ 
+FIG. 7 illustrates one exemplary deployment architecture of the proposed Adaptive Cyber 
+Deception System across enterprise storage systems, cloud storage platforms, and administrative 
+interfaces. 
+ 
+FIG. 8 illustrates the interaction sequence among the major system components during processing 
+of a file access request, including interception, behavioural analysis, decision making, dynamic 
+content generation, and file delivery. 
+ 
+ 
+ 
+Reference Numerals : 
+ 
+For ease of understanding, the reference numerals used throughout the drawings correspond to the 
+following components of the proposed Adaptive Cyber Deception System: 
+ 
+101 – User Device 
+ 
+102 – File Access Request 
+ 
+103 – File Access Interception Module 
+ 
+104 – Behavioural Risk Evaluation Engine 
+ 
+105 – Context Information 
+ 
+106 – Behaviour Database 
+ 
+107 – Risk Score 
+ 
+108 – Decision Engine 
+ 
+109 – Original File 
+ 
+110 – Modified File Content 
+ 
+111 – Dynamic Content Generation Module 
+ 
+
+=== PAGE 6 ===
+112 – Dynamically Generated Decoy File 
+ 
+113 – Enterprise File Storage 
+ 
+114 – Cloud Storage 
+ 
+115 – Continuous Monitoring Module 
+ 
+116 – Feedback Module 
+ 
+117 – Administrator Interface 
+ 
+118 – Security Log Module 
+ 
+ 
+9.  Detail description of the invention:  
+ 
+ 
+As illustrated in FIG. 1 , The present invention relates to a cybersecurity system designed to 
+provide dynamic control over file access through real-time interception and adaptive content 
+delivery. The system operates as an intermediary layer between the user and the underlying file 
+storage system, which may include local storage, cloud-based platforms, or enterprise file systems. 
+ 
+The system comprises four primary components: a file access interception module, a behavioral 
+risk evaluation engine, a decision engine, and a dynamic content generation module. The file 
+access interception module is configured to capture file access requests initiated by a user or 
+process before the request reaches the actual file system. This module ensures that all access 
+attempts are routed through the system without requiring modification of the underlying storage 
+infrastructure. 
+ 
+Referring to FIG. 2 Upon interception, the request is forwarded to the behavioral risk evaluation 
+engine. This engine analyzes multiple contextual and behavioral parameters, including but not 
+limited to user identity, access frequency, time of access, device characteristics, access patterns, 
+and file sensitivity classification. In addition to these parameters, the engine incorporates user-
+specific contextual information, including geographic location, time zone, and historical 
+behavioral baselines, to ensure accurate and environment-aware analysis. 
+ 
+Based on these parameters, a dynamic risk score is computed representing the likelihood of 
+unauthorized or suspicious activity. The system employs a continuous verification model, wherein 
+risk assessment is performed for every access request, including those originating from previously 
+trusted users. Trust is not treated as a static attribute but as a dynamic factor that influences the 
+intensity of monitoring rather than eliminating verification. 
+ 
+As illustrated in FIG 3. The behavioral risk evaluation engine is further configured to detect low-
+noise attack patterns, including scenarios where minimal actions, such as access to a single 
+sensitive file, are performed in a manner intended to evade traditional detection systems. The 
+evaluation process includes correlation of access context, file sensitivity, and deviation from 
+established behavioral norms. 
+
+=== PAGE 7 ===
+ 
+In a preferred embodiment, the behavioral risk evaluation engine comprises two cooperating 
+components. The first is a weighted scoring component that converts each contextual and 
+behavioral parameter into a normalized sub-score and combines these sub-scores using a weighted 
+linear formula, as described further below. The second is an unsupervised machine learning 
+component, such as an isolation forest model, trained on a per-user historical behavioral baseline 
+derived from that user's prior access patterns. The unsupervised model outputs an anomaly score 
+reflecting the degree of deviation of a current access request from the user's learned normal 
+behavior, without requiring pre-labeled examples of malicious activity. The anomaly score 
+generated by the machine learning component is provided as one of the weighted inputs to the 
+scoring formula, such that the overall risk score reflects both explicit rule-based contextual 
+evaluation and learned behavioral deviation. 
+ 
+In one exemplary formulation, the risk score R is computed as a weighted sum of normalized sub-
+scores corresponding to time-of-access deviation, geographic consistency, device consistency, 
+access frequency deviation, file sensitivity classification, and the anomaly score generated by the 
+machine learning component, wherein each weight is configurable and the weights sum to unity. 
+The resulting risk score lies within a normalized range and is used by the decision engine to 
+determine the appropriate response mode. 
+ 
+The progressive trust mechanism referenced in FIG. 6 is, in a preferred embodiment, implemented 
+as an exponentially-weighted trust value that is updated after each access request based on the 
+computed risk score for that request, such that trust changes gradually over time rather than 
+abruptly. The updated trust value is applied to modulate, but not eliminate, the computed risk score 
+in subsequent access evaluations, such that a bounding factor prevents trust from fully offsetting a 
+genuinely high risk score. This ensures that previously trusted users remain subject to meaningful 
+ongoing evaluation, consistent with the continuous verification model described above. 
+ 
+Referring to FIG. 4 The decision engine receives the computed risk score and determines the 
+appropriate response mode. The response may include granting access to the original file, 
+providing a modified or restricted version of the file, or generating and delivering a decoy version. 
+The decision process may incorporate probabilistic logic to prevent predictable system behavior 
+and enhance deception effectiveness. Additionally, the decision-making process is adaptive, such 
+that users exhibiting low-risk behavior are subjected to lighter monitoring, while higher-risk 
+scenarios trigger stricter controls and increased decoy deployment. 
+ 
+As illustrated in FIG. 5 The dynamic content generation module is responsible for creating decoy 
+or modified file content in real time. Unlike traditional systems that rely on pre-stored decoys, the 
+present invention generates such content on demand using structural and metadata characteristics 
+derived from the original file. This eliminates the need for persistent storage of decoy files and 
+ensures scalability, unpredictability, and efficient resource utilization. 
+ 
+In a preferred embodiment, the dynamic content generation module performs structural parsing of 
+the original file at the time of the access request to identify its file type and structural schema, 
+without extracting or exposing its sensitive content. Using this structural information, the module 
+synthesizes decoy content that preserves the format, structure, and statistical characteristics of the 
+original file while substituting fabricated values for sensitive fields. Each generated decoy instance 
+is embedded with a unique traceable identifier, distinct from identifiers embedded in any 
+
+=== PAGE 8 ===
+previously generated decoy instance, such that the recurrence of an identical decoy or identifier 
+across multiple access events is prevented. This distinguishes the present invention from 
+conventional decoy or honeypot systems, which typically serve an identical, pre-stored decoy file 
+across multiple encounters, rendering such decoys susceptible to recognition or fingerprinting by 
+an attacker after a first encounter. The traceable identifier embedded within a decoy instance 
+further enables detection of unauthorized data exfiltration in the event the decoy content is 
+transmitted or accessed outside the system. 
+ 
+The system further supports context-aware temporal analysis, wherein time-based anomalies are 
+evaluated relative to the user’s geographic location and typical behavior patterns rather than fixed 
+system time. This significantly reduces false positives in organizations operating across multiple 
+time zones. 
+ 
+As illustrated in FIG. 6 The system also supports progressive trust evaluation, wherein user 
+behavior over time influences future access decisions. However, such trust does not eliminate 
+monitoring; instead, it dynamically adjusts the level of scrutiny applied during subsequent access 
+attempts. 
+ 
+The adaptive feedback mechanism operates by monitoring user interaction with delivered content 
+subsequent to a response being provided. Such interaction signals include, without limitation, the 
+triggering of a traceable identifier embedded within previously delivered decoy content, repeated 
+or escalating access attempts to related sensitive files within a defined time window, and the nature 
+of user interaction with delivered content. These interaction signals are incorporated into 
+subsequent risk score computations and are further used to update the per-user behavioral baseline 
+employed by the machine learning component, such that the system's evaluation of a given user 
+evolves in response to observed outcomes rather than relying solely on static historical data. 
+ 
+In an exemplary operational sequence, a file access request is first intercepted by the file access 
+interception module and contextual information is extracted, including time of access, geographic 
+location, device characteristics, and applicable historical behavioral data. The behavioral risk 
+evaluation engine computes a risk score based on this contextual information, incorporating both 
+the weighted scoring formula and the output of the machine learning component described above. 
+The computed risk score is modulated by the current trust value associated with the user to produce 
+an effective risk score. The decision engine compares the effective risk score against one or more 
+predefined thresholds to select a response mode, being one of: providing the original file content, 
+providing partially modified content, or invoking the dynamic content generation module to 
+produce decoy content. The selected content is delivered to the user, and the outcome of this 
+delivery, together with any subsequent user interaction, is used to update the trust value and the 
+behavioral baseline for use in evaluating future requests. 
+ 
+Experimental validation of the system was conducted by simulating access scenarios comprising 
+normal user behavior together with attacker-representative patterns, including off-hours access, 
+access from unrecognized devices, geographically inconsistent access, and low-noise, single-file 
+access attempts. The proposed system was evaluated against a baseline comparative system 
+employing fixed threshold-based anomaly detection without user-specific contextual 
+normalization. Evaluation metrics included the rate of false positives among legitimate access 
+events, the rate of successful detection of simulated low-noise access attempts, and the latency 
+associated with on-demand decoy content generation. 
+
+=== PAGE 9 ===
+ 
+ 
+10.  Best method of performance of the invention:  
+ 
+ FIG. 7 illustrates one exemplary deployment architecture of the proposed system, while FIG. 
+8 illustrates the sequence of interactions among the system components during processing of a file 
+access request. 
+ 
+In a preferred embodiment, the system is deployed as a middleware layer integrated with 
+an enterprise file system. When a user attempts to access a file, the request is first intercepted by 
+the file access interception module. For example, a user attempting to open a sensitive financial 
+document triggers the interception process, and the request is forwarded to the behavioral risk 
+evaluation engine. 
+ 
+The system evaluates contextual parameters such as the user’s role, login location, time of 
+access, and prior activity history. If the user is accessing the file under normal conditions, the 
+system assigns a low-risk score and allows access to the original file. However, if the access 
+occurs from an unrecognized device or at an unusual time, a higher risk score is assigned. 
+ 
+By way of illustration, if a user accesses a file from a recognized device during typical 
+working hours consistent with their historical pattern, the corresponding sub-scores for device 
+consistency, time-of-access deviation, and the machine learning anomaly component are each 
+low, resulting in an aggregate risk score near the lower end of the normalized range and access 
+to the original file content. Conversely, if the same user accesses a highly sensitive file from an 
+unrecognized device at an atypical hour, the corresponding sub-scores increase, and the machine 
+learning component, having been trained on that user's historical baseline, generates an elevated 
+anomaly score reflecting the deviation. The resulting aggregate risk score exceeds the threshold 
+associated with decoy generation, and the dynamic content generation module produces and 
+delivers a structurally consistent decoy file embedded with a unique traceable identifier for that 
+session. 
+ 
+Based on the computed risk score, the decision engine determines the response. In a 
+moderate-risk scenario, the system may provide a modified version of the file with partial or 
+masked data. In a high-risk scenario, the system dynamically generates a decoy file resembling 
+the original document and presents it to the user. The generated decoy is not stored permanently 
+and is discarded after the session. 
+ 
+This method ensures that sensitive data is protected without alerting potential attackers, 
+while legitimate users experience minimal disruption. The system can be implemented across 
+various platforms, including local systems and cloud environments, without requiring changes to 
+the underlying file storage architecture. 
+ 
+11. CLAIMS: 
+ 
+1. A cybersecurity system for controlling file access, comprising: 
+I .  a file access interception module configured to intercept file access requests 
+before reaching an underlying file system; 
+II.  a behavioral risk evaluation engine configured to compute a risk score based on 
+
+=== PAGE 10 ===
+user behavior and contextual parameters; 
+III.  a decision engine configured to determine a response mode based on the 
+computed risk score; and 
+IV.  a dynamic content generation module configured to generate and deliver original, 
+modified, or decoy file content in real time. 
+ 
+2. The system as claimed in claim 1, wherein the behavioral risk evaluation engine analyzes 
+parameters including user identity, access patterns, device characteristics, time of access, 
+and file sensitivity.  
+ 
+3. The system as claimed in claim 1, wherein the decision engine applies probabilistic logic 
+to determine whether to provide real or decoy content to prevent predictable system 
+behavior.  
+ 
+4. The system as claimed in claim 1, wherein the dynamic content generation module 
+generates decoy file content on demand using structural and metadata characteristics of the 
+original file without requiring persistent storage.  
+ 
+5. The system as claimed in claim 1, wherein the response mode includes at least one of: 
+(i) providing original file content, 
+(ii) providing partially modified or restricted content, or 
+(iii) providing dynamically generated decoy content.  
+ 
+6. The system as claimed in claim 1, wherein the system operates as a platform-independent 
+intermediary layer compatible with local storage systems, cloud storage platforms, and 
+enterprise file systems.  
+ 
+7. The system as claimed in claim 1, further comprising a progressive trust mechanism 
+configured to adjust monitoring intensity based on historical user behavior, wherein such 
+adjustment does not eliminate continuous verification of the user.  
+ 
+8. The system as claimed in claim 1, wherein first-time or high-risk access requests to 
+sensitive files trigger controlled exposure through decoy or modified content.  
+ 
+9. The system as claimed in claim 1, wherein the behavioral risk evaluation engine performs 
+continuous verification for each file access request, including requests originating from 
+previously trusted users. 
+ 
+10. The system as claimed in claim 1, wherein the system evaluates time-based access behavior 
+relative to user-specific geographic location and time-zone context. 
+ 
+11. The system as claimed in claim 1, wherein the behavioral risk evaluation engine 
+incorporates contextual parameters including geographic location, device consistency, and 
+
+=== PAGE 11 ===
+historical behavioral patterns. 
+ 
+12. The system as claimed in claim 1, wherein the system detects low-noise attack patterns 
+including minimal or single-file access attempts based on deviation from established 
+behavioral baselines. 
+ 
+13. The system as claimed in claim 1, wherein the decision engine dynamically adjusts the 
+level of monitoring and decoy deployment based on the computed risk score. 
+ 
+14. The system as claimed in claim 1, wherein the file access interception module enforces 
+mandatory mediation of all file access requests by preventing direct access to the 
+underlying file system outside the system. 
+ 
+15. The system as claimed in claim 1, wherein the file access interception module is 
+implemented using at least one of operating system kernel hooks, file system filter drivers, 
+application programming interface interception, or network proxy mechanisms. 
+ 
+16. The system as claimed in claim 1, wherein the dynamic content generation module 
+generates decoy content based on file-type-specific structural rules to preserve format 
+consistency and semantic plausibility of the original file. 
+ 
+17. The system as claimed in claim 1, wherein the behavioral risk evaluation engine updates 
+the computed risk score based on user interaction with delivered content, including access 
+frequency, retry behavior, and response to modified or decoy content. 
+ 
+18. The system as claimed in claim 1, wherein the decision engine is configured to intentionally 
+provide deceptive file content to suspected unauthorized users to mislead, delay, or analyze 
+adversarial behavior. 
+ 
+19. The system as claimed in claim 1, wherein the dynamic content generation module embeds 
+traceable identifiers within decoy content to enable detection of unauthorized data 
+exfiltration when such content is accessed or transmitted outside the system. 
+ 
+20. The system as claimed in claim 1, wherein the decision engine assigns the response mode 
+based on predefined risk score thresholds corresponding to multiple trust levels, each 
+associated with a different degree of content fidelity or restriction. 
+ 
+21. The system as claimed in claim 1, wherein the behavioral risk evaluation engine comprises 
+a weighted scoring component configured to combine a plurality of normalized contextual 
+sub-scores, and an unsupervised machine learning component trained on a per-user 
+historical behavioral baseline and configured to generate an anomaly score, wherein the 
+anomaly score is provided as an input to the weighted scoring component in computing the 
+risk score. 
+
+=== PAGE 12 ===
+ 
+22. The system as claimed in claim 1, further comprising a progressive trust mechanism 
+configured to compute an exponentially-weighted trust value based on a history of 
+previously computed risk scores, wherein the trust value modulates the risk score applied 
+to a subsequent access request without eliminating the risk score computation for that 
+request. 
+ 
+23. The system as claimed in claim 1, wherein the dynamic content generation module is 
+configured to perform structural parsing of the original file to determine a file type and 
+structural schema thereof, and to generate decoy content conforming to the determined file 
+type and structural schema. 
+ 
+24. The system as claimed in claim 19, wherein the traceable identifier embedded within a 
+generated decoy instance is distinct from a traceable identifier embedded within any other 
+decoy instance generated by the dynamic content generation module. 
+ 
+ 
+ 
+ 
+ 
+ 
+12.  Inventive step of your invention:  
+  
+The inventive step of the present invention lies in the integration of real-time file access 
+interception with behavior-driven risk evaluation and dynamic content substitution, forming an 
+adaptive deception-based security mechanism. Unlike existing cybersecurity solutions that either 
+enforce static access permissions or rely on pre-generated decoy files, the present invention 
+introduces a system that actively controls what content is presented to a user at the moment of 
+access. 
+ 
+A key innovation is the use of a real-time interception layer that evaluates access requests before 
+they reach the file system, enabling pre-access decision-making. This is combined with a 
+behavioral risk evaluation engine that computes a contextual risk score using multiple parameters 
+such as user activity patterns, device information, and access timing. Based on this evaluation, the 
+system dynamically determines whether to provide original, modified, or decoy content. 
+ 
+Another significant advancement is the dynamic generation of decoy content without requiring 
+persistent storage. Unlike traditional honeypot systems that rely on static, pre-created decoys, the 
+present invention generates realistic decoy files on demand using structural characteristics of the 
+original file. This reduces storage overhead, improves scalability, and makes the deception 
+mechanism less predictable and harder to detect. 
+ 
+A further point of distinction concerns the specific combination of techniques employed by the 
+present invention relative to existing categories of solutions. Static access-control systems grant 
+or deny access based on fixed permissions without behavioral evaluation. Conventional honeypot 
+or decoy-based systems rely on decoy files that are pre-created and persistently stored, resulting 
+
+=== PAGE 13 ===
+in identical decoy content being served across multiple encounters and rendering such content 
+susceptible to recognition by a sophisticated attacker. Rule-based anomaly detection systems 
+typically apply fixed thresholds without normalization for user-specific time zone or geographic 
+context, resulting in elevated false positive rates in geographically distributed environments, and 
+are generally insensitive to low-noise access patterns involving a single sensitive file. The present 
+invention addresses these limitations collectively through the combination of a per-user 
+unsupervised behavioral baseline, a configurable weighted risk-scoring formula, an exponentially-
+weighted continuous trust mechanism that modulates rather than eliminates verification, and on-
+demand, format-preserving, uniquely-identifiable decoy content generation requiring no persistent 
+decoy storage. No single identified existing system combines continuous per-user behavioral 
+baselining with ephemeral, traceable, format-preserving deception content generated at the time 
+of access. 
+ 
+Furthermore, the incorporation of probabilistic decision-making and progressive trust evaluation 
+introduces unpredictability and adaptability into the system. This prevents attackers from reliably 
+determining system behavior, even when performing minimal or low-profile access actions, 
+thereby addressing a major limitation in existing technologies. 
+ 
+As a result, the invention achieves a clear technical advantage by transforming file access control 
+from a static permission-based model into a dynamic, context-aware, and deception-driven system. 
+It enhances data protection, reduces the risk of unauthorized data exposure, and eliminates the 
+need for large-scale storage of decoy data, thereby improving both security effectiveness and 
+system efficiency. 
+ 
+13.  Industrial application:  
+    
+The present invention is applicable in the field of cybersecurity, particularly in adaptive data 
+protection, deception-based security systems, and secure file access control. The invention can 
+be deployed in enterprise environments handling sensitive information, including financial 
+institutions, healthcare systems, government organizations, and cloud service providers. 
+ 
+The system is suitable for implementation as an intermediary enforcement layer across local 
+storage systems, cloud-based platforms, and hybrid infrastructures, where it intercepts file 
+access requests prior to interaction with underlying file systems. By dynamically evaluating 
+behavioral and contextual risk factors, the invention enables real-time adaptive control of file 
+access, including the selective delivery of original, modified, or deceptive content. 
+ 
+The invention is particularly effective in mitigating insider threats, credential compromise, and 
+low-noise attack patterns by introducing controlled deception and unpredictable system 
+responses. Additionally, the system supports detection of unauthorized data exfiltration through 
+the use of dynamically generated decoy content. Accordingly, the invention provides practical 
+applicability in modern zero-trust architectures and advanced persistent threat (APT) defense 
+systems. 
+ 
+14.  Abstract:  
+ 
+The present invention relates to a cybersecurity system for dynamically controlling file access 
+through real-time interception, behavioral risk evaluation, and adaptive content delivery. The 
+
+=== PAGE 14 ===
+system comprises a file access interception module configured to intercept file access requests 
+prior to reaching an underlying file system, a behavioral risk evaluation engine configured to 
+compute a risk score based on user behavior and contextual parameters, a decision engine 
+configured to determine a response mode based on the computed risk score, and a dynamic content 
+generation module configured to generate and deliver file content in accordance with the 
+determined response mode. 
+ 
+The behavioral risk evaluation engine computes the risk score using a weighted combination of 
+normalized contextual sub-scores together with an anomaly score generated by an unsupervised 
+machine learning component trained on a per-user historical behavioral baseline. Based on the 
+evaluated risk, the system selectively provides original content, modified content, or dynamically 
+generated decoy content, wherein the decoy content is generated on demand using structural and 
+metadata characteristics of an original file, embedded with a unique traceable identifier, and 
+requires no persistent storage. The decision process may incorporate probabilistic or risk-tiered 
+logic to prevent predictable system behavior and to intentionally provide deceptive responses to 
+unauthorized users. 
+ 
+The invention operates as a platform-independent intermediary layer compatible with local, cloud-
+based, and enterprise file systems, thereby enhancing protection against unauthorized access, 
+insider threats, and data exfiltration through adaptive and deception-based security mechanisms. 
+ 
+15. Drawing 
+ 
+Fig 1 : 
+ 
+ 
+      
+                  
+ 
+ 
+ 
+ 
+
+=== PAGE 15 ===
+ 
+ 
+Fig 2 : 
+ 
+ 
+ 
+ 
+ 
+ 
+
+=== PAGE 16 ===
+Fig 3 : 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+
+
+=== PAGE 17 ===
+Fig 4 : 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+
+
+=== PAGE 18 ===
+ 
+ 
+Fig 5 : 
+ 
+ 
+ 
+ 
+ 
+Fig 6 : 
+ 
+ 
+ 
+ 
+
+
+=== PAGE 19 ===
+Fig 7 : 
+ 
+ 
+ 
+ 
+Fig 8 : 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 

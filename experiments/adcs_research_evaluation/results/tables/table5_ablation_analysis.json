@@ -1,0 +1,50 @@
+{
+  "Full_ADCS_Baseline": {
+    "F1": 0.7746,
+    "FPR": 0.1167,
+    "Drop_in_F1": 0.0,
+    "Description": "Complete architecture (7 factors, per-user IF, EWMA trust, PolicyEngine)"
+  },
+  "Without_Isolation_Forest_ML (Model B)": {
+    "F1": 0.5869,
+    "FPR": 0.3356,
+    "Drop_in_F1": 0.1877,
+    "Description": "ML anomaly detector ablated; remaining 6 contextual weights rebalanced to 1.0"
+  },
+  "Without_EWMA_Trust_Engine (Model D)": {
+    "F1": 0.8482,
+    "FPR": 0.1178,
+    "Drop_in_F1": -0.0736,
+    "Description": "Trust engine ablated; raw risk is not discounted for trusted accounts"
+  },
+  "Without_File_Sensitivity": {
+    "F1": 0.7671,
+    "FPR": 0.1167,
+    "Drop_in_F1": 0.0075,
+    "Description": "Ablated file_sensitivity factor from risk weighting"
+  },
+  "Without_Device_Consistency": {
+    "F1": 0.8012,
+    "FPR": 0.1189,
+    "Drop_in_F1": -0.0266,
+    "Description": "Ablated device_consistency factor from risk weighting"
+  },
+  "Without_Location_Consistency": {
+    "F1": 0.8338,
+    "FPR": 0.1189,
+    "Drop_in_F1": -0.0592,
+    "Description": "Ablated location_consistency factor from risk weighting"
+  },
+  "Without_Time_Deviation": {
+    "F1": 0.8169,
+    "FPR": 0.1189,
+    "Drop_in_F1": -0.0423,
+    "Description": "Ablated time_deviation factor from risk weighting"
+  },
+  "Without_Access_Frequency": {
+    "F1": 0.7783,
+    "FPR": 0.1167,
+    "Drop_in_F1": -0.0037,
+    "Description": "Ablated access_frequency factor from risk weighting"
+  }
+}

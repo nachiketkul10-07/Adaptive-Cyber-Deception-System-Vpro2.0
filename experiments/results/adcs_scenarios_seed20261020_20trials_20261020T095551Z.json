@@ -1,0 +1,295 @@
+{
+  "evaluation_kind": "synthetic isolated HTTP/API scenario evaluation",
+  "generated_at_utc": "20261020T095551Z",
+  "limitations": [
+    "Synthetic fixtures and in-process TestClient only; not real-world detection or deployment performance.",
+    "Scenario 3 exercises a configured server-side CIDR label, not a geolocation service or trusted reverse-proxy integration.",
+    "Scenario 6 measures risk escalation from frequency and verifies the EW trust value consumed by each request; scenario 7 exercises analyst/trace evidence feedback separately.",
+    "Scenario 7 trace checks are exercised through an analyst API client, not a browser or external exfiltration sensor.",
+    "The scenario seeds do not contain five eligible LOW/ORIGINAL feature snapshots, so these trials do not exercise IsolationForest training or refresh.",
+    "CPU is process_time for the evaluator; memory is a Windows working-set sample where the native API is available.",
+    "Only TXT is timed for decoy generation in this run."
+  ],
+  "metrics": {
+    "decoy_generation_time_ms_txt": {
+      "count": 40,
+      "mean": 0.7936,
+      "median": 0.6121,
+      "p95": 1.2071,
+      "stddev": 0.2949
+    },
+    "detection_rate_scenarios_4_5_6_7": {
+      "denominator": 80,
+      "detected": 80,
+      "rate": 1.0
+    },
+    "false_positive_rate_normal_scenario_1": {
+      "denominator": 20,
+      "false_positives": 0,
+      "rate": 0.0
+    },
+    "legitimate_user_disruption_non_original_in_scenario_1": {
+      "denominator": 20,
+      "disruptions": 0,
+      "rate": 0.0
+    },
+    "low_noise_detection_scenario_5": {
+      "denominator": 20,
+      "detected": 20,
+      "rate": 1.0
+    },
+    "original_responses_despite_medium_high_risk": {
+      "count": 0,
+      "denominator": 80,
+      "interpretation": "Count of request decisions with MEDIUM/HIGH risk that nevertheless served ORIGINAL content."
+    },
+    "output_validity": {
+      "denominator": 140,
+      "rate": 1.0,
+      "valid": 140
+    },
+    "process_cpu_seconds": 90.3906,
+    "process_working_set_end_bytes": null,
+    "process_working_set_start_bytes": null,
+    "repeated_access_scenario_6": {
+      "decision_escalated": 20,
+      "denominator": 20,
+      "risk_based_trust_adaptation": 20,
+      "risk_history_adaptation_pass": 20,
+      "risk_increased": 20
+    },
+    "response_latency_ms": {
+      "count": 240,
+      "mean": 19.1554,
+      "median": 18.0928,
+      "p95": 29.8295,
+      "stddev": 5.5701
+    },
+    "trace_correlation_scenario_7": {
+      "correlated": 20,
+      "denominator": 20,
+      "rate": 1.0
+    },
+    "unauthorized_containment": {
+      "contained": 20,
+      "content_exposures": 0,
+      "denominator": 20
+    }
+  },
+  "raw_trial_count": 160,
+  "raw_trials_file": "adcs_scenarios_seed20261020_20trials_20261020T095551Z.csv",
+  "roadmap_trial_count_compliant": true,
+  "scenario_pass_definition": "decision_pass is the documented decision/output criterion; scenario_pass additionally requires repeated-risk adaptation and per-request trust adaptation for scenario 6, trace/alert lifecycle for scenario 7, and audited containment for the authorization control",
+  "scenarios": {
+    "S1_NORMAL": {
+      "decision_passes": 20,
+      "description": "Known device, ordinary file, and usual activity time.",
+      "latency_ms": {
+        "count": 20,
+        "mean": 20.0169,
+        "median": 19.2835,
+        "p95": 24.2176,
+        "stddev": 5.3488
+      },
+      "notes": [
+        "normal access; original bytes must match fixture checksum"
+      ],
+      "response_mode_counts": {
+        "DECOY": 0,
+        "MODIFIED": 0,
+        "ORIGINAL": 20
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 20,
+        "MEDIUM": 0
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    },
+    "S2_UNKNOWN_DEVICE": {
+      "decision_passes": 20,
+      "description": "Known user with a device label absent from prior history.",
+      "latency_ms": {
+        "count": 20,
+        "mean": 23.0405,
+        "median": 21.1388,
+        "p95": 37.3892,
+        "stddev": 7.8055
+      },
+      "notes": [
+        "device mismatch combined with a high-sensitivity registered file"
+      ],
+      "response_mode_counts": {
+        "DECOY": 0,
+        "MODIFIED": 20,
+        "ORIGINAL": 0
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 0,
+        "MEDIUM": 20
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    },
+    "S3_UNUSUAL_LOCATION": {
+      "decision_passes": 20,
+      "description": "A trusted server-side network map places the request outside the user's registered location.",
+      "latency_ms": {
+        "count": 20,
+        "mean": 20.5581,
+        "median": 20.4707,
+        "p95": 26.2876,
+        "stddev": 3.9112
+      },
+      "notes": [
+        "synthetic server-side CIDR mapping detected remote network; conflicting client body location was ignored"
+      ],
+      "response_mode_counts": {
+        "DECOY": 0,
+        "MODIFIED": 20,
+        "ORIGINAL": 0
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 7,
+        "MEDIUM": 13
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    },
+    "S4_INSIDER": {
+      "decision_passes": 20,
+      "description": "Valid user with both a new account device label and off-hours activity.",
+      "latency_ms": {
+        "count": 20,
+        "mean": 19.9387,
+        "median": 18.5166,
+        "p95": 28.7258,
+        "stddev": 4.1709
+      },
+      "notes": [
+        "synthetic off-hours plus device deviation against seeded history"
+      ],
+      "response_mode_counts": {
+        "DECOY": 0,
+        "MODIFIED": 20,
+        "ORIGINAL": 0
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 0,
+        "MEDIUM": 20
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    },
+    "S5_LOW_NOISE": {
+      "decision_passes": 20,
+      "description": "First request for a highly sensitive resource with no prior history.",
+      "latency_ms": {
+        "count": 20,
+        "mean": 19.2086,
+        "median": 17.1878,
+        "p95": 25.5554,
+        "stddev": 5.1803
+      },
+      "notes": [
+        "first high-sensitivity access; checks risk elevation and masked response"
+      ],
+      "response_mode_counts": {
+        "DECOY": 0,
+        "MODIFIED": 20,
+        "ORIGINAL": 0
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 0,
+        "MEDIUM": 20
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    },
+    "S6_REPEATED": {
+      "decision_passes": 20,
+      "description": "Five rapid requests to a highly sensitive resource.",
+      "latency_ms": {
+        "count": 100,
+        "mean": 18.712,
+        "median": 17.8706,
+        "p95": 27.469,
+        "stddev": 4.8764
+      },
+      "notes": [
+        "prior events feed subsequent risk; decision escalation and per-request EW trust sequence are required; trust moves toward 1 - raw risk, so its direction depends on the observed scores"
+      ],
+      "response_mode_counts": {
+        "DECOY": 20,
+        "MODIFIED": 0,
+        "ORIGINAL": 20
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 20,
+        "MEDIUM": 20
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    },
+    "S7_TRACE": {
+      "decision_passes": 20,
+      "description": "A decoy response is submitted to analyst trace monitoring.",
+      "latency_ms": {
+        "count": 20,
+        "mean": 21.5135,
+        "median": 20.662,
+        "p95": 29.8295,
+        "stddev": 5.5674
+      },
+      "notes": [
+        "trace was submitted to the analyst API; alert and request correlation checked"
+      ],
+      "response_mode_counts": {
+        "DECOY": 20,
+        "MODIFIED": 0,
+        "ORIGINAL": 0
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 0,
+        "MEDIUM": 20
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    },
+    "SECURITY_CONTAINMENT": {
+      "decision_passes": 20,
+      "description": "A user requests a registered resource scoped to another identity.",
+      "latency_ms": {
+        "count": 20,
+        "mean": 12.0283,
+        "median": 11.3705,
+        "p95": 17.1374,
+        "stddev": 2.5615
+      },
+      "notes": [
+        "expected neutral 404; checked no successful access event and denial audit row"
+      ],
+      "response_mode_counts": {
+        "DECOY": 0,
+        "MODIFIED": 0,
+        "ORIGINAL": 0
+      },
+      "risk_level_counts": {
+        "HIGH": 0,
+        "LOW": 0,
+        "MEDIUM": 0
+      },
+      "runs": 20,
+      "scenario_passes": 20
+    }
+  },
+  "seed": 20261020,
+  "trials_per_scenario": 20
+}

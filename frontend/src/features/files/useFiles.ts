@@ -1,0 +1,21 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { filesApi } from "@/api/endpoints";
+import type { ProtectedFile } from "@/types/api";
+
+export function useFiles() {
+  return useQuery({ queryKey: ["files"], queryFn: filesApi.list, staleTime: 15_000 });
+}
+
+export function useRegisterFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Omit<ProtectedFile, "id">) => filesApi.create(input),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["files"] }),
+  });
+}
+
+export function sensitivityLabel(value: number): "Low" | "Medium" | "High" {
+  if (value >= 0.7) return "High";
+  if (value >= 0.4) return "Medium";
+  return "Low";
+}

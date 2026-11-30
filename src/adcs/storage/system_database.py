@@ -1,9 +1,18 @@
 import sqlite3
+import datetime
+from adcs.storage.db_config import DATABASE_PATH
+
+
+def _account_status_for_admin(value):
+    """Project unknown persisted statuses as disabled in administrative views."""
+    if value in {"ACTIVE", "DISABLED", "PENDING_CREDENTIALS"}:
+        return value
+    return "DISABLED"
 
 
 class SystemDatabase:
 
-    def __init__(self, database_path="data/adcs.db"):
+    def __init__(self, database_path=DATABASE_PATH):
 
         self.database_path = database_path
 
@@ -15,6 +24,10 @@ class SystemDatabase:
             self.database_path
         )
 
+        # Keep schema creation and compatibility checks atomic. Without an
+        # explicit transaction SQLite may commit individual CREATE TABLE
+        # statements before an incompatible legacy schema is detected.
+        connection.execute("BEGIN IMMEDIATE")
         cursor = connection.cursor()
 
         cursor.execute("""
@@ -22,7 +35,13 @@ class SystemDatabase:
 
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
 
+                user_id TEXT UNIQUE,
+
                 username TEXT UNIQUE NOT NULL,
+
+                full_name TEXT,
+
+                email TEXT,
 
                 role TEXT NOT NULL,
 
@@ -30,7 +49,33 @@ class SystemDatabase:
 
                 device TEXT NOT NULL,
 
-                location TEXT NOT NULL
+                location TEXT NOT NULL,
+
+                password_hash TEXT,
+
+                mfa_secret_encrypted TEXT,
+
+                mfa_enabled BOOLEAN DEFAULT 0,
+
+                account_status TEXT DEFAULT 'ACTIVE',
+
+                must_change_password BOOLEAN DEFAULT 0,
+
+                failed_login_attempts INTEGER DEFAULT 0,
+
+                locked_until TEXT,
+
+                temporary_password_expires_at TEXT,
+
+                sensitivity_ceiling REAL DEFAULT 1.0,
+
+                resource_scope TEXT DEFAULT 'ALL',
+
+                created_at TEXT,
+
+                last_login TEXT,
+
+                migrated_at TEXT
 
             )
         """)
@@ -40,14 +85,69 @@ class SystemDatabase:
 
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
 
+                resource_id TEXT UNIQUE,
+
                 filename TEXT UNIQUE NOT NULL,
 
                 owner_department TEXT NOT NULL,
 
                 sensitivity REAL NOT NULL,
 
-                file_type TEXT NOT NULL
+                file_type TEXT NOT NULL,
 
+                access_scope TEXT DEFAULT 'ALL',
+
+                status TEXT DEFAULT 'ENABLED',
+
+                created_at TEXT,
+
+                modified_at TEXT
+
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                category TEXT,
+                updated_at TEXT
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id_hash TEXT UNIQUE NOT NULL,
+                username TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                mfa_verified BOOLEAN DEFAULT 0,
+                step_up_verified_at TEXT,
+                pending_mfa_secret_encrypted TEXT
+            )
+        """)
+
+        session_columns = {
+            row[1] for row in cursor.execute("PRAGMA table_info(sessions)")
+        }
+        if "pending_mfa_secret_encrypted" not in session_columns:
+            connection.rollback()
+            connection.close()
+            raise RuntimeError(
+                "Database schema migration required for secure MFA enrollment. "
+                "Back up the database, then run migrate_db.py with its explicit path."
+            )
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target TEXT,
+                detail TEXT,
+                status TEXT NOT NULL
             )
         """)
 
@@ -60,71 +160,164 @@ class SystemDatabase:
         username,
         role,
         department,
-        device,
-        location
+        device="web-client",
+        location="Corporate HQ",
+        full_name=None,
+        email=None,
+        password_hash=None,
+        account_status="ACTIVE",
+        must_change_password=0,
+        mfa_enabled=0,
+        sensitivity_ceiling=1.0,
+        resource_scope="ALL",
+        temporary_password_expires_at=None,
+        mfa_secret_encrypted=None,
+        transaction_hook=None
     ):
 
         connection = sqlite3.connect(
             self.database_path
         )
 
-        cursor = connection.cursor()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.cursor()
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        cursor.execute("""
-            INSERT OR REPLACE INTO users
+            cursor.execute("""
+            INSERT INTO users
             (
                 username,
                 role,
                 department,
                 device,
-                location
+                location,
+                full_name,
+                email,
+                password_hash,
+                account_status,
+                must_change_password,
+                mfa_enabled,
+                sensitivity_ceiling,
+                resource_scope,
+                temporary_password_expires_at,
+                mfa_secret_encrypted,
+                created_at
             )
-            VALUES (?, ?, ?, ?, ?)
-        """, (
-            username,
-            role,
-            department,
-            device,
-            location
-        ))
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                username,
+                role,
+                department,
+                device,
+                location,
+                full_name or username,
+                email or f"{username}@adcs.local",
+                password_hash,
+                account_status,
+                must_change_password,
+                mfa_enabled,
+                sensitivity_ceiling,
+                resource_scope,
+                temporary_password_expires_at,
+                mfa_secret_encrypted,
+                now
+            ))
 
-        connection.commit()
-
-        connection.close()
+            u_id = cursor.lastrowid
+            formatted_uid = f"ADCS-U-{u_id:06d}"
+            cursor.execute(
+                "UPDATE users SET user_id = ? WHERE id = ? AND (user_id IS NULL OR user_id = '')",
+                (formatted_uid, u_id),
+            )
+            if transaction_hook is not None:
+                transaction_hook(connection, u_id, formatted_uid)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return u_id
 
     def add_file(
         self,
         filename,
         owner_department,
         sensitivity,
-        file_type
+        file_type,
+        access_scope="ALL",
+        status="ENABLED",
+        transaction_hook=None
     ):
 
         connection = sqlite3.connect(
             self.database_path
         )
 
-        cursor = connection.cursor()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.cursor()
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        cursor.execute("""
-            INSERT OR REPLACE INTO protected_files
+            cursor.execute("""
+            INSERT INTO protected_files
             (
                 filename,
                 owner_department,
                 sensitivity,
-                file_type
+                file_type,
+                access_scope,
+                status,
+                created_at,
+                modified_at
             )
-            VALUES (?, ?, ?, ?)
-        """, (
-            filename,
-            owner_department,
-            sensitivity,
-            file_type
-        ))
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                filename, owner_department, sensitivity, file_type,
+                access_scope, status, now, now,
+            ))
 
-        connection.commit()
+            f_id = cursor.lastrowid
+            formatted_rid = f"ADCS-F-{f_id:06d}"
+            cursor.execute(
+                "UPDATE protected_files SET resource_id = ? WHERE id = ? AND (resource_id IS NULL OR resource_id = '')",
+                (formatted_rid, f_id),
+            )
+            if transaction_hook is not None:
+                transaction_hook(connection, f_id, formatted_rid)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return f_id
 
+    def get_file_by_filename(self, filename):
+        connection = sqlite3.connect(self.database_path)
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT id, resource_id, filename, owner_department, sensitivity,
+                   file_type, access_scope, status, created_at, modified_at
+            FROM protected_files WHERE filename = ? COLLATE NOCASE
+        """, (filename,))
+        row = cursor.fetchone()
         connection.close()
+        if not row:
+            return None
+        return {
+            "id": row[0],
+            "resource_id": row[1] or f"ADCS-F-{row[0]:06d}",
+            "filename": row[2],
+            "owner_department": row[3],
+            "sensitivity": row[4],
+            "file_type": row[5],
+            "access_scope": row[6],
+            "status": row[7],
+            "created_at": row[8],
+            "modified_at": row[9]
+        }
 
     def get_users(self):
 
@@ -137,11 +330,21 @@ class SystemDatabase:
         cursor.execute("""
             SELECT
                 id,
+                user_id,
                 username,
+                full_name,
+                email,
                 role,
                 department,
                 device,
-                location
+                location,
+                account_status,
+                must_change_password,
+                mfa_enabled,
+                sensitivity_ceiling,
+                resource_scope,
+                created_at,
+                last_login
             FROM users
             ORDER BY username
         """)
@@ -156,14 +359,57 @@ class SystemDatabase:
 
             users.append({
                 "id": row[0],
-                "username": row[1],
-                "role": row[2],
-                "department": row[3],
-                "device": row[4],
-                "location": row[5]
+                "user_id": row[1] or f"ADCS-U-{row[0]:06d}",
+                "username": row[2],
+                "full_name": row[3] or row[2],
+                "email": row[4] or f"{row[2]}@adcs.local",
+                "role": row[5],
+                "department": row[6],
+                "device": row[7],
+                "location": row[8],
+                "account_status": _account_status_for_admin(row[9]),
+                "must_change_password": bool(row[10]),
+                "mfa_enabled": bool(row[11]),
+                "sensitivity_ceiling": row[12] if row[12] is not None else 1.0,
+                "resource_scope": row[13],
+                "created_at": row[14],
+                "last_login": row[15]
             })
 
         return users
+
+    def get_user_by_id(self, user_id: int):
+        connection = sqlite3.connect(self.database_path)
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT
+                id, user_id, username, full_name, email, role, department,
+                device, location, account_status, must_change_password,
+                mfa_enabled, sensitivity_ceiling, resource_scope, created_at, last_login
+            FROM users WHERE id = ?
+        """, (user_id,))
+        row = cursor.fetchone()
+        connection.close()
+        if not row:
+            return None
+        return {
+            "id": row[0],
+            "user_id": row[1] or f"ADCS-U-{row[0]:06d}",
+            "username": row[2],
+            "full_name": row[3] or row[2],
+            "email": row[4] or f"{row[2]}@adcs.local",
+            "role": row[5],
+            "department": row[6],
+            "device": row[7],
+            "location": row[8],
+            "account_status": _account_status_for_admin(row[9]),
+            "must_change_password": bool(row[10]),
+            "mfa_enabled": bool(row[11]),
+            "sensitivity_ceiling": row[12] if row[12] is not None else 1.0,
+            "resource_scope": row[13],
+            "created_at": row[14],
+            "last_login": row[15]
+        }
 
     def get_files(self):
 
@@ -176,10 +422,15 @@ class SystemDatabase:
         cursor.execute("""
             SELECT
                 id,
+                resource_id,
                 filename,
                 owner_department,
                 sensitivity,
-                file_type
+                file_type,
+                access_scope,
+                status,
+                created_at,
+                modified_at
             FROM protected_files
             ORDER BY filename
         """)
@@ -194,10 +445,210 @@ class SystemDatabase:
 
             files.append({
                 "id": row[0],
-                "filename": row[1],
-                "owner_department": row[2],
-                "sensitivity": row[3],
-                "file_type": row[4]
+                "resource_id": row[1] or f"ADCS-F-{row[0]:06d}",
+                "filename": row[2],
+                "owner_department": row[3],
+                "sensitivity": row[4],
+                "file_type": row[5],
+                "access_scope": row[6],
+                "status": row[7],
+                "created_at": row[8],
+                "modified_at": row[9]
             })
 
         return files
+
+    def get_file_by_id(self, file_id: int):
+        connection = sqlite3.connect(self.database_path)
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT id, resource_id, filename, owner_department, sensitivity, file_type, access_scope, status, created_at, modified_at
+            FROM protected_files WHERE id = ?
+        """, (file_id,))
+        row = cursor.fetchone()
+        connection.close()
+        if not row:
+            return None
+        return {
+            "id": row[0],
+            "resource_id": row[1] or f"ADCS-F-{row[0]:06d}",
+            "filename": row[2],
+            "owner_department": row[3],
+            "sensitivity": row[4],
+            "file_type": row[5],
+            "access_scope": row[6],
+            "status": row[7],
+            "created_at": row[8],
+            "modified_at": row[9]
+        }
+
+    def update_user(self, user_id: int, updates: dict, transaction_hook=None):
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            fields = []
+            values = []
+            allowed_fields = (
+                "role", "department", "device", "location", "full_name", "email",
+                "account_status", "must_change_password", "mfa_enabled",
+                "sensitivity_ceiling", "resource_scope", "last_login"
+            )
+            for k in allowed_fields:
+                if k in updates:
+                    fields.append(f"{k} = ?")
+                    values.append(updates[k])
+            if fields:
+                values.append(user_id)
+                connection.execute(f"UPDATE users SET {', '.join(fields)} WHERE id = ?", tuple(values))
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def deactivate_user(self, user_id: int, transaction_hook=None):
+        self.update_user(user_id, {"account_status": "DISABLED"}, transaction_hook)
+
+    def activate_user(self, user_id: int, transaction_hook=None):
+        self.update_user(user_id, {"account_status": "ACTIVE"}, transaction_hook)
+
+    def update_user_security_fields(self, user_id: int, updates: dict, transaction_hook=None):
+        allowed_fields = {
+            "password_hash",
+            "temporary_password_expires_at",
+            "mfa_secret_encrypted",
+            "mfa_enabled",
+            "must_change_password",
+        }
+        if not updates or not set(updates).issubset(allowed_fields):
+            raise ValueError("Unsupported account security field.")
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            assignments = ", ".join(f"{field} = ?" for field in updates)
+            connection.execute(
+                f"UPDATE users SET {assignments} WHERE id = ?",
+                (*updates.values(), user_id),
+            )
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def update_file(self, file_id: int, updates: dict, transaction_hook=None):
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            fields = []
+            values = []
+            for k in ("owner_department", "sensitivity", "file_type", "access_scope", "status"):
+                if k in updates:
+                    fields.append(f"{k} = ?")
+                    values.append(updates[k])
+            if fields:
+                values.append(file_id)
+                connection.execute(f"UPDATE protected_files SET {', '.join(fields)} WHERE id = ?", tuple(values))
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def delete_file(self, file_id: int, transaction_hook=None):
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("DELETE FROM protected_files WHERE id = ?", (file_id,))
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def get_settings(self):
+        connection = sqlite3.connect(self.database_path)
+        cursor = connection.cursor()
+        cursor.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT, category TEXT, updated_at TEXT)")
+        cursor.execute("SELECT key, value, category FROM settings")
+        rows = cursor.fetchall()
+        connection.close()
+        settings = {}
+        for r in rows:
+            settings[r[0]] = {"value": r[1], "category": r[2]}
+        defaults = {
+            "risk_threshold_moderate": {"value": "0.40", "category": "risk"},
+            "risk_threshold_high": {"value": "0.70", "category": "risk"},
+            "suspicious_anomaly_threshold": {"value": "0.95", "category": "behavior"},
+            "high_anomaly_threshold": {"value": "0.99", "category": "behavior"},
+        }
+        # Only report settings that are validated and consumed by runtime
+        # behavior. Security/session configuration remains environment policy.
+        return {key: settings.get(key, value) for key, value in defaults.items()}
+
+    def update_settings(self, updates: dict, transaction_hook=None):
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT, category TEXT, updated_at TEXT)")
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            for key, val in updates.items():
+                value_str = str(val.get("value", val) if isinstance(val, dict) else val)
+                category_str = str(val.get("category", "general") if isinstance(val, dict) else "general")
+                connection.execute("""
+                    INSERT INTO settings (key, value, category, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value, category = excluded.category, updated_at = excluded.updated_at
+                """, (key, value_str, category_str, now))
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return self.get_settings()
+
+    def get_audit_logs(self, limit=100, offset=0):
+        connection = sqlite3.connect(self.database_path)
+        cursor = connection.cursor()
+        cursor.execute("CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, status TEXT NOT NULL)")
+        cursor.execute("SELECT COUNT(*) FROM audit_log")
+        total = cursor.fetchone()[0]
+        cursor.execute("SELECT id, timestamp, actor, action, target, detail, status FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
+        rows = cursor.fetchall()
+        connection.close()
+        logs = []
+        for r in rows:
+            logs.append({"id": r[0], "timestamp": r[1], "actor": r[2], "action": r[3], "target": r[4], "detail": r[5], "status": r[6]})
+        return {"count": total, "audit_log": logs}
+
+    def get_alert_status_history(self, alert_id):
+        connection = sqlite3.connect(self.database_path)
+        try:
+            rows = connection.execute(
+                """SELECT id, timestamp, actor, detail
+                   FROM audit_log
+                   WHERE action = 'ALERT_STATUS_UPDATED' AND target = ?
+                   ORDER BY id ASC""",
+                (str(alert_id),),
+            ).fetchall()
+        finally:
+            connection.close()
+        return [
+            {"audit_id": row[0], "timestamp": row[1], "actor": row[2], "detail": row[3]}
+            for row in rows
+        ]

@@ -1,0 +1,30 @@
+{
+  "Full_ADCS_Baseline": {
+    "F1": 0.7901,
+    "Drop_in_F1": 0.0
+  },
+  "Without_Isolation_Forest_ML": {
+    "F1": 0.783,
+    "Drop_in_F1": 0.0071
+  },
+  "Without_Time_Deviation": {
+    "F1": 0.8079,
+    "Drop_in_F1": -0.0178
+  },
+  "Without_Device_Consistency": {
+    "F1": 0.796,
+    "Drop_in_F1": -0.0059
+  },
+  "Without_Location_Consistency": {
+    "F1": 0.8178,
+    "Drop_in_F1": -0.0277
+  },
+  "Without_File_Sensitivity": {
+    "F1": 0.7865,
+    "Drop_in_F1": 0.0036
+  },
+  "Without_Access_Frequency": {
+    "F1": 0.7936,
+    "Drop_in_F1": -0.0035
+  }
+}

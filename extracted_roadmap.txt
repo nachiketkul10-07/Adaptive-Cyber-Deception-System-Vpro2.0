@@ -1,0 +1,951 @@
+MASTER IMPLEMENTATION ROADMAP
+
+Adaptive Cyber Deception System Using AI
+
+From Patent Specification to Working Prototype
+
+Source of truth: EDI Patent Proposal — "Adaptive Cyber Deception System Using AI" (VIT Pune)
+
+Development team: Amey Kulkarni · Aryan Kulkarni · Nachiket Kulkarni · Prathamesh Kulkarni
+
+August 2026
+
+Purpose of This Document
+
+This roadmap turns the patent titled "Adaptive Cyber Deception System Using AI" into a buildable student prototype. It does not restate the patent — it maps each claimed module to code, assigns ownership across four developers, and sequences the work so a working, demonstrable system exists at every phase, not just at the end.
+
+The patent's core architecture is preserved throughout: a File Access Interception Module feeds a Behavioural Risk Evaluation Engine, which feeds a Decision Engine, which drives a Dynamic Content Generation Module — supported by a Behaviour Database, Context Information, Continuous Monitoring, a Feedback Module, an Administrator Interface, and a Security Log Module. Every deliverable below is traceable back to one of these components or to a specific numbered claim.
+
+1. System Architecture
+
+The prototype implements the pipeline described in FIG. 1 and FIG. 2 of the patent as a request-scoped middleware layer sitting between the user and file storage. Every access request passes through four stages in sequence, with three supporting subsystems running alongside them.
+
+1.1 Core Pipeline (maps to reference numerals 101–112)
+
+User Device (101) → File Access Request (102) → File Access Interception Module (103) → Behavioural Risk Evaluation Engine (104), consulting Context Information (105) and the Behaviour Database (106) → Risk Score (107) → Decision Engine (108) → one of: Original File (109), Modified File Content (110), or a Dynamically Generated Decoy File (112) produced by the Dynamic Content Generation Module (111).
+
+1.2 Supporting Subsystems (112–118)
+
+Continuous Monitoring Module (115) — watches how the user interacts with whatever content was delivered, and feeds signals back into the risk engine.
+
+Feedback Module (116) — converts monitoring signals into risk-score adjustments (claim 17, claim 27).
+
+Administrator Interface (117) — the dashboard; read-only view into requests, scores, decisions, and events.
+
+Security Log Module (118) — append-only audit trail of every request/decision/response triple.
+
+1.3 High-Level Diagram
+
+Figure — end-to-end flow across all four members' modules, with the feedback path back into the risk engine.
+
+1.4 Design Principle: Mandatory Mediation
+
+Per claim 14, no file may be reachable except through the interceptor. In the prototype this means the demo file store is only ever touched through the backend API — there is no direct filesystem or client-side path to the underlying files. This single rule is what makes the rest of the architecture meaningful, and it should be the first invariant the team tests for.
+
+Figure — Amey's interception module: the mandatory gateway all requests pass through.
+
+2. Team Responsibility Matrix
+
+Each member owns one pipeline stage end-to-end (design, code, tests, docs) and supports the members immediately upstream/downstream of them at integration points. This keeps ownership clear while forcing collaboration at the seams — which is where most bugs in a pipeline like this actually live.
+
+Work Area
+
+Amey
+
+Aryan
+
+Nachiket
+
+Prathamesh
+
+File Access Interception & Gateway
+
+Owner
+
+Support
+
+—
+
+—
+
+Request/Metadata Capture & Access Logging
+
+Owner
+
+—
+
+Support
+
+—
+
+Behavioural Feature Extraction & Baseline
+
+Support
+
+Owner
+
+—
+
+—
+
+Context Analysis (device/location/time)
+
+—
+
+Owner
+
+Support
+
+—
+
+Risk Scoring & Low-Noise Detection
+
+—
+
+Owner
+
+Support
+
+—
+
+Decision Engine & Risk Tiers
+
+—
+
+Support
+
+Owner
+
+—
+
+Probabilistic Logic & Progressive Trust
+
+—
+
+—
+
+Owner
+
+Support
+
+Continuous Verification & Adaptive Monitoring
+
+Support
+
+—
+
+Owner
+
+Support
+
+Dynamic Decoy Generation (per file type)
+
+—
+
+—
+
+Support
+
+Owner
+
+Modified/Restricted Content Generation
+
+Support
+
+—
+
+—
+
+Owner
+
+Traceable Identifiers & Exfiltration Detection
+
+—
+
+—
+
+Support
+
+Owner
+
+Security Log Module
+
+Support
+
+—
+
+—
+
+Owner
+
+Feedback Module (loop back to risk engine)
+
+—
+
+Support
+
+Owner
+
+Support
+
+Administrator Dashboard
+
+—
+
+Support
+
+—
+
+Owner
+
+Backend API contracts & integration glue
+
+Owner
+
+Support
+
+Support
+
+Support
+
+Attack-scenario testing (all 7 scenarios)
+
+Shared
+
+Shared
+
+Shared
+
+Shared
+
+Evaluation metrics & experiment logging
+
+Support
+
+Owner
+
+Support
+
+Support
+
+Documentation & final report
+
+Shared
+
+Shared
+
+Shared
+
+Shared
+
+Final demo script & rehearsal
+
+Shared
+
+Shared
+
+Shared
+
+Shared
+
+2.1 Reading the Matrix
+
+Owner — writes the core implementation and is accountable for it working correctly and being tested.
+
+Support — pairs on integration points, reviews the owner's PRs, and can debug/extend the module if the owner is blocked.
+
+Shared — every member contributes directly; no single person carries these rows.
+
+Note on Member 4 (Prathamesh): dynamic deception is deliberately weighted as the largest technical block after risk scoring — on-demand decoy generation, format-specific content transformation, and traceable identifiers are all core patent claims (4, 16, 19, 24, 29), not UI work. The dashboard is the smallest item on this member's list, not the main one.
+
+Figure — who owns what, at a glance.
+
+3. Phase-wise Development Roadmap
+
+Eight phases, each ending in something runnable. Phases 0–2 build the skeleton; phases 3–5 add the intelligence the patent actually claims; phases 6–7 prove it works and package it for demonstration.
+
+Figure — phase-by-phase ownership across the roadmap.
+
+Phase 0 — Architecture & Research
+
+What we're building
+
+Finalized module boundaries, API contracts between the four pipeline stages, the database schema (users, devices, requests, risk scores, decisions, security events), the initial risk-score parameter list, the five supported file types, and a written list of the seven attack scenarios from Section 7.
+
+Who builds it
+
+All four members, jointly
+
+How it works
+
+Whiteboard the pipeline from Section 1, write it up as an OpenAPI/JSON-schema contract per stage boundary (interceptor→risk engine, risk engine→decision engine, decision engine→content generator), and agree on a shared SQLite schema everyone codes against from day one.
+
+Output
+
+A one-page architecture doc, an API contract file (e.g. `docs/api-contracts.md`), and an initial `schema.sql`.
+
+How we test it
+
+Peer review: each member explains another member's contract back to them to confirm it's unambiguous before coding starts.
+
+Phase 1 — Individual Module Development
+
+What we're building
+
+A first, isolated version of each module: interceptor, risk engine, decision engine, and dynamic deception/monitoring — each runnable and testable on its own before anything is wired together.
+
+Who builds it
+
+Each member independently, on their owned area
+
+How it works
+
+Every module talks only to the Phase 0 contracts and the shared schema, using mock/stub data for whatever isn't built yet (e.g. the risk engine starts against a hard-coded list of file requests before the interceptor exists).
+
+Output
+
+Four independently working modules, each with its own unit tests and a short README.
+
+How we test it
+
+Unit tests per module; a module is 'done' for this phase when it passes its own tests using stubbed input.
+
+Phase 2 — Basic End-to-End Pipeline
+
+What we're building
+
+A minimal but complete request→response flow: Interceptor → Risk Engine → Decision Engine → File Delivery, using a deliberately simple scoring rule (e.g. a static weighted sum) so the plumbing can be proven before intelligence is added.
+
+Who builds it
+
+Amey leads integration; all members support their own module's wiring
+
+How it works
+
+Replace each module's stubs with real calls to the neighbouring module over the Phase 0 contracts; a request now genuinely flows through all four stages and returns a file.
+
+Output
+
+A working pipeline that, given a file path and a fake user, always returns *something* end-to-end — even if the 'intelligence' is trivial.
+
+How we test it
+
+One integration test per happy-path request; confirm the response always resolves to exactly one of original/modified/decoy, never a crash or hang.
+
+Phase 3 — Behavioural Intelligence
+
+What we're building
+
+Real behavioural baselines per user, access-frequency tracking, device/location/time anomaly checks, file-sensitivity weighting, and a first pass at low-noise attack detection — replacing the Phase 2 placeholder scoring.
+
+Who builds it
+
+Aryan leads; Nachiket supports on context/continuous-verification hooks
+
+How it works
+
+Version 1 uses statistical/rule-based scoring (z-scores against a rolling baseline, simple thresholds per parameter) — no ML required yet; this satisfies claims 2, 10, 11, 12 without needing a trained model. An optional scikit-learn anomaly detector (e.g. Isolation Forest) can be layered on top once the rule-based version is stable.
+
+Output
+
+A risk engine that produces materially different scores for a normal login vs. an unusual device/location/time, backed by a behaviour-history table.
+
+How we test it
+
+Feed the engine synthetic histories for known-normal and known-anomalous sessions; assert the risk score direction and rough magnitude match expectations.
+
+Figure — Aryan's behavioural risk engine: inputs, scoring, and hand-off to the decision engine.
+
+Phase 4 — Adaptive Decision System
+
+What we're building
+
+The three-tier response mapping (Low → Original, Medium → Modified, High → Decoy), then probabilistic decision-making, progressive trust, continuous verification, and feedback-driven score updates on top of it.
+
+Who builds it
+
+Nachiket leads; Prathamesh supports on the content-selection handoff
+
+How it works
+
+Start with fixed score thresholds for the three tiers (claim 20). Then add controlled randomness near tier boundaries so behaviour isn't perfectly predictable (claim 3, claim 23), and a progressive-trust adjustment that narrows/widens monitoring intensity based on accumulated history without ever skipping evaluation (claim 7, claim 9).
+
+Output
+
+A decision engine that: (a) reliably separates the three response tiers, (b) is not trivially predictable at tier boundaries, and (c) never bypasses evaluation for 'trusted' users.
+
+How we test it
+
+Threshold tests for each tier; a repeated-trial test confirming boundary cases don't always resolve the same way; a regression test confirming a 'trusted' user is still scored on every request.
+
+Figure — Nachiket's decision engine: risk tiers, responses, and the continuous feedback loop.
+
+Phase 5 — Dynamic Deception
+
+What we're building
+
+On-demand generation of decoy and modified content for TXT, CSV, PDF, DOCX, and XLSX, using the structure/metadata of the real file rather than a pre-stored library of decoys, plus traceable identifiers embedded in decoy output.
+
+Who builds it
+
+Prathamesh leads; Nachiket supports on traceable-identifier hooks
+
+How it works
+
+Per file type: parse structure (headers, sheet/column layout, paragraph/heading structure), then regenerate plausible-but-fake content that matches that structure. Nothing is written to disk permanently — content is generated in memory per request and discarded after the session (claim 4, claim 24). A short unique marker embedded in decoy metadata/content supports later exfiltration detection (claim 19, claim 29).
+
+Output
+
+A working decoy generator for all five file types, each producing structurally valid, non-identical output per call, with an embedded traceable marker.
+
+How we test it
+
+Generate the same decoy twice and confirm the content differs while the file remains valid/openable; confirm the marker is present and extractable.
+
+Figure — Prathamesh's dynamic deception pipeline, from original file to logged security event.
+
+Phase 6 — Integration & Security Testing
+
+What we're building
+
+The full system running against the seven attack scenarios in Section 7, with fixes flowing back to whichever module's behaviour was wrong.
+
+Who builds it
+
+All four members — each runs the scenarios that exercise their module most directly
+
+How it works
+
+Each scenario is scripted as a reproducible test fixture (a specific user, device, location, time, and target file) and run against the live pipeline; results are logged to the Security Log Module for later review on the dashboard.
+
+Output
+
+A passing scenario suite and a populated security log covering all seven cases.
+
+How we test it
+
+Scenario-by-scenario pass/fail plus manual review of the resulting log entries and dashboard rendering.
+
+Phase 7 — Evaluation, Dashboard Polish & Demo Prep
+
+What we're building
+
+The measured evaluation metrics from Section 8, a polished Administrator Interface, and a rehearsed final demonstration (Section 11).
+
+Who builds it
+
+Aryan leads metrics collection; Prathamesh leads dashboard polish; all members prep the demo
+
+How it works
+
+Run the Section 8 test methodology across all scenarios, record real numbers (no invented results), refine the dashboard's presentation of user/file/score/decision/event, and rehearse the six-step demo narrative end-to-end at least twice.
+
+Output
+
+A results table with real measured numbers, a demo-ready dashboard, and a rehearsed 5–10 minute walkthrough.
+
+How we test it
+
+Dry-run the full demo end-to-end on a clean environment before presenting it live.
+
+4. Technology Stack
+
+Layer
+
+Choice
+
+Why
+
+Backend / API
+
+Python + FastAPI
+
+Fast to build, async-friendly for the interceptor, automatic OpenAPI docs double as the Phase 0 contract.
+
+AI / Risk Scoring
+
+Python + scikit-learn
+
+Rule/statistical scoring for v1; optional Isolation Forest / One-Class SVM for anomaly detection later — no heavy ML infra needed.
+
+Frontend
+
+React + Tailwind CSS
+
+Fast to build the Administrator Interface; component reuse across request table, risk view, and event log.
+
+Database
+
+SQLite → PostgreSQL (if needed)
+
+SQLite is zero-config for a student build; swap to Postgres only if concurrency becomes a real bottleneck.
+
+File Processing
+
+python-docx, openpyxl, pypdf, csv, pathlib
+
+One well-supported library per target file type (TXT, CSV, PDF, DOCX, XLSX) — no exotic dependencies.
+
+Version Control
+
+Git + GitHub
+
+Standard branching (one feature branch per module), PR review across owner/support pairs from Section 2.
+
+Deliberately excluded: containerization, message queues, cloud deployment, and a production-grade ML pipeline. None of these are needed to demonstrate the patent's core claims, and adding them would spend time on infrastructure instead of the invention itself.
+
+5. Repository Structure
+
+adaptive-cyber-deception/
+
+├── backend/
+
+│   ├── interceptor/        # Amey       — gateway, request capture, metadata
+
+│   ├── risk_engine/        # Aryan      — behavioural features, context, scoring
+
+│   ├── decision_engine/    # Nachiket   — tiers, probabilistic logic, trust
+
+│   ├── deception/          # Prathamesh — decoy/modified content generation
+
+│   ├── monitoring/         # Nachiket + Prathamesh — continuous monitoring, feedback
+
+│   ├── database/           # schema.sql, migrations
+
+│   └── api/                # FastAPI routers wiring the above together
+
+├── frontend/
+
+│   └── dashboard/          # Prathamesh — Administrator Interface (React)
+
+├── tests/
+
+│   ├── normal/
+
+│   ├── suspicious/
+
+│   ├── insider/
+
+│   └── low_noise/
+
+├── datasets/                # synthetic user/behaviour histories, sample files
+
+├── docs/                    # architecture notes, API contracts, patent mapping
+
+├── diagrams/                # Mermaid sources + exported figures
+
+├── experiments/             # evaluation scripts + recorded results
+
+├── scripts/                 # setup, seed data, demo runner
+
+├── README.md
+
+└── requirements.txt
+
+6. Patent-to-Implementation Mapping
+
+This table is the accountability document for the whole project: it states plainly, for every core patent feature, whether the prototype actually implements it or only demonstrates the concept at reduced scale. Nothing here is claimed as 'implemented' unless it runs in code.
+
+Patent Feature
+
+Prototype Implementation
+
+Demonstration Evidence
+
+File access interception (claims 1, 14, 15)
+
+FastAPI gateway is the sole path to the demo file store; no direct filesystem access exists.
+
+Attempted direct file read outside the API fails; all access is logged with a request ID.
+
+Behavioural risk evaluation (claims 1, 2)
+
+Rule/statistical scoring over identity, access pattern, device, time, and file sensitivity.
+
+Risk score output differs measurably between a normal and an anomalous session for the same user.
+
+Context-aware analysis (claims 10, 11)
+
+Location and time-zone-normalized anomaly checks against a per-user baseline.
+
+Same access hour flagged differently for two users in different time zones.
+
+Continuous verification (claims 7, 9)
+
+Every request re-scored regardless of trust history; trust adjusts monitoring intensity, not whether scoring happens.
+
+A 'trusted' test user is still assigned a fresh score on a later suspicious request.
+
+Low-noise attack detection (claim 12)
+
+Single-sensitive-file access flagged via deviation from baseline, not a request-count threshold.
+
+One-file, one-request insider scenario (Scenario 5) is correctly flagged as elevated risk.
+
+Risk-based decision engine (claims 1, 20)
+
+Three-tier mapping (low/medium/high → original/modified/decoy) driven by score thresholds.
+
+Threshold test suite confirms tier boundaries behave as specified.
+
+Original content delivery
+
+Direct pass-through when risk is low.
+
+Low-risk scenario returns the unmodified file, verified by checksum.
+
+Modified/restricted content (claim 5)
+
+Field-level masking/redaction for DOCX, XLSX, PDF, CSV, TXT at medium risk.
+
+Medium-risk scenario returns a file with specific fields masked, still valid for its format.
+
+Dynamic decoy generation (claims 4, 16)
+
+Structure-aware decoy synthesis per file type at high risk.
+
+High-risk scenario returns a structurally valid but fabricated file.
+
+On-demand generation, no persistent storage (claims 4, 24)
+
+Decoys generated in memory per request, discarded after session.
+
+Storage directory inspected after test run — no decoy artifacts left behind.
+
+Progressive trust (claim 7)
+
+Monitoring intensity narrows for consistently low-risk history, without skipping evaluation.
+
+Multi-session test shows request frequency of deep checks decreasing for a consistently normal user.
+
+Probabilistic decision logic (claims 3, 23)
+
+Controlled randomness near tier boundaries.
+
+Repeated identical borderline requests do not always produce the same response.
+
+Adaptive monitoring (Continuous Monitoring Module)
+
+Post-delivery interaction tracking (repeat access, retries) feeding back into scoring.
+
+Dashboard shows a live feed of monitored post-access events.
+
+Feedback loop (claims 17, 27)
+
+Risk score updated based on how the user interacts with delivered content.
+
+A user who repeatedly retries after receiving a decoy shows a rising score on the next request.
+
+Security logging (Security Log Module)
+
+Append-only log of every request/decision/response.
+
+Security log export matches the full test-run history.
+
+Traceable decoy identifiers (claims 19, 29)
+
+Unique marker embedded in decoy metadata/content per generation.
+
+Marker extracted from a decoy file and matched back to its originating request ID.
+
+Intentional deception to high-risk users (claim 18)
+
+High-risk tier deliberately routes to decoy rather than denial.
+
+High-risk scenario returns a decoy instead of an access-denied error.
+
+Platform-independent intermediary layer (claim 6)
+
+Not implemented at OS/kernel level in the prototype — demonstrated as an application-layer gateway instead.
+
+Documented as a scope reduction; noted explicitly, not silently omitted.
+
+The final row is intentionally honest about scope: the patent's claim 15 allows kernel hooks, filter drivers, API interception, or a network proxy. A student prototype implements the API-interception/proxy variant, not a kernel-mode driver — this is stated plainly rather than implied away.
+
+7. Testing Strategy
+
+Seven scenarios exercise the system end-to-end. Each is a fixture (user, device, location, time, target file) with a stated expected outcome; a scenario passes when the actual decision matches the expected tier.
+
+Scenario
+
+Setup
+
+Expected Outcome
+
+1. Normal access
+
+Known user, known device, usual location and time.
+
+LOW RISK → Original file.
+
+2. Unknown device
+
+Known user, unrecognized device, otherwise normal.
+
+Risk score increases; likely MEDIUM.
+
+3. Unusual location + sensitive file
+
+Known user, atypical location, high-sensitivity file.
+
+HIGH RISK → Modified/Decoy.
+
+4. Insider threat
+
+Valid credentials, but behaviour deviates from the user's own baseline.
+
+Elevated risk despite valid credentials.
+
+5. Low-noise attack
+
+Single request to one highly sensitive file, otherwise unremarkable.
+
+Flagged via deviation, not request volume.
+
+6. Repeated suspicious access
+
+Same user/device retries access after receiving modified/decoy content.
+
+Score rises further via feedback loop.
+
+7. Decoy interaction / exfiltration
+
+Decoy file opened or transmitted outside the system.
+
+Traceable identifier detected; event logged.
+
+7.1 Test Types
+
+Unit tests — per module, using Phase 1 stubs (owner-written).
+
+Integration tests — cross-module, from Phase 2 onward (pairs across the seam).
+
+Scenario tests — the seven cases above, run against the fully integrated system (Phase 6, shared).
+
+Regression tests — re-run after every module change that touches scoring or decision thresholds.
+
+8. Evaluation Metrics
+
+Metrics are measured, not asserted. Each is collected by running the scenario suite (Section 7) a fixed number of times and recording the raw numbers — no target values are pre-decided here.
+
+Metric
+
+How It's Measured
+
+Detection rate
+
+% of attack scenarios (4, 5, 6, 7) correctly routed to MEDIUM/HIGH risk.
+
+False-positive rate
+
+% of normal-access runs (Scenario 1, repeated with varied benign parameters) incorrectly flagged above LOW.
+
+Response latency
+
+Wall-clock time from request received to content returned, measured per request.
+
+Decoy generation time
+
+Wall-clock time inside the Dynamic Content Generation Module only, per file type.
+
+Unauthorized data exposure
+
+Count of scenarios where original content was served despite an expected MEDIUM/HIGH outcome.
+
+Legitimate-user disruption
+
+Count/rate of LOW-risk requests that received anything other than original content.
+
+Low-noise attack detection
+
+Detection rate specifically on Scenario 5, isolated from the aggregate detection rate.
+
+System resource usage
+
+CPU/memory sampled during a scenario run, via a simple process-monitoring script.
+
+Methodology: run each scenario 20–30 times with varied but bounded random seeds (different file, device fingerprint, or timestamp within realistic ranges), log every trial to the experiments/ folder, and report mean ± spread rather than a single number.
+
+9. Figure / Diagram Plan
+
+These eight diagrams mirror the patent's FIG. 1–8 and should be produced as clean Mermaid diagrams for the report and demo, replacing the patent's schematic figures with implementation-accurate versions.
+
+Figure 1 — Overall System Architecture
+
+Purpose: Show the full pipeline at a glance, matching patent FIG. 1.
+
+Components shown: User device, interceptor, risk engine, decision engine, content generator, storage.
+
+Data flow: User → Interceptor → Risk Engine → Decision Engine → Content Generator → Response.
+
+Owner: Amey
+
+Figure 2 — Operational Workflow
+
+Purpose: Show the step-by-step sequence a single request goes through, matching patent FIG. 2.
+
+Components shown: Request receipt, behavioural/contextual analysis, risk scoring, response selection, delivery.
+
+Data flow: Linear swimlane from request to delivered content.
+
+Owner: Amey
+
+Figure 3 — Behavioural Risk Engine
+
+Purpose: Show how multiple inputs combine into one risk score, matching patent FIG. 3.
+
+Components shown: User behaviour, access patterns, context information, historical data, risk score output.
+
+Data flow: Four input streams converging into the scoring function.
+
+Owner: Aryan
+
+Figure 4 — Decision Engine
+
+Purpose: Show tier selection and the feedback loop that adjusts future decisions, matching patent FIG. 4.
+
+Components shown: Risk score input, tier thresholds, probabilistic logic, feedback module.
+
+Data flow: Score → tier decision → response, with feedback looping back to future scoring.
+
+Owner: Nachiket
+
+Figure 5 — Dynamic Content Generation
+
+Purpose: Show how decoy/modified content is built from the original file's structure, matching patent FIG. 5.
+
+Components shown: Original file, structural/metadata extractor, content generator, traceable identifier embed.
+
+Data flow: Original file → structure extraction → generated output (in memory, not stored).
+
+Owner: Prathamesh
+
+Figure 6 — Progressive Trust / Continuous Verification
+
+Purpose: Show how history adjusts monitoring intensity without skipping verification, matching patent FIG. 6.
+
+Components shown: Continuous monitoring, behavioural feedback, trust adjustment, risk re-evaluation.
+
+Data flow: Ongoing activity → feedback → adjusted monitoring intensity → still-mandatory re-evaluation.
+
+Owner: Nachiket
+
+Figure 7 — Deployment Architecture
+
+Purpose: Show where the system sits relative to storage and the admin interface, matching patent FIG. 7.
+
+Components shown: Enterprise storage, cloud storage, core pipeline, administrator interface.
+
+Data flow: Storage systems on one side, pipeline in the middle, admin interface observing.
+
+Owner: Prathamesh
+
+Figure 8 — Component Interaction Sequence
+
+Purpose: Show the full request lifecycle as a sequence diagram, matching patent FIG. 8.
+
+Components shown: All four core modules plus logging and monitoring, in call order.
+
+Data flow: Sequence diagram: Interceptor → Risk Engine → Decision Engine → Content Generator → Log/Monitor.
+
+Owner: Shared (assembled from the other seven diagrams)
+
+10. Implementation Order
+
+Architecture → Database + API contracts → Interceptor → Risk engine → Decision engine → Basic file delivery → Dynamic deception → Monitoring → Feedback → Integration → Attack simulation → Evaluation → Dashboard polishing → Documentation → Final demo.
+
+This order is efficient for three reasons:
+
+Contracts before code: agreeing on API shapes and schema first (Phase 0) means all four members can build in parallel from Phase 1 without blocking on each other.
+
+Plumbing before intelligence: Phase 2's deliberately simple scoring proves the pipeline works before anyone debugs behavioural logic inside a system that might itself be broken.
+
+Attack simulation after every module is real: testing scenarios only makes sense once behavioural intelligence (Phase 3), adaptive decisions (Phase 4), and real deception (Phase 5) all exist — running them earlier would just test the placeholders.
+
+11. Final Demonstration Flow
+
+A 5–10 minute walkthrough told as a story, using the dashboard to make every decision visible as it happens.
+
+Step
+
+Action
+
+System Response
+
+1
+
+Legitimate user opens a normal file.
+
+Original content delivered; dashboard shows LOW risk.
+
+2
+
+Same user behaves unusually (e.g. switches device).
+
+Risk score visibly increases on the dashboard.
+
+3
+
+User attempts to access a sensitive file.
+
+Decision engine evaluates the elevated risk in real time.
+
+4
+
+System detects high risk.
+
+Dynamic decoy generated on the spot and delivered.
+
+5
+
+Suspicious user interacts with the decoy (opens/retries).
+
+Monitoring module detects the interaction; feedback updates future risk.
+
+6
+
+Presenter opens the dashboard.
+
+Full trail visible: user, file, risk score, decision, response type, security event.
+
+Keep it technically honest: every claim made during the demo should be something the audience just watched happen on screen, not something described as 'also possible.'
+
+12. Definition of Done
+
+☐  File access can be intercepted
+
+☐  User/request context is captured
+
+☐  Risk score is generated
+
+☐  Every request is evaluated
+
+☐  Decision engine selects a response
+
+☐  Original content can be delivered
+
+☐  Modified content can be delivered
+
+☐  Decoy content can be generated dynamically
+
+☐  Decoys are not permanently stored unnecessarily
+
+☐  Behavioural anomalies can be demonstrated
+
+☐  Low-noise attack can be demonstrated
+
+☐  Trust/feedback mechanism works
+
+☐  Security events are logged
+
+☐  Dashboard displays important events
+
+☐  All four members' modules are integrated
+
+☐  Attack scenarios are tested
+
+☐  Evaluation metrics are recorded
+
+☐  Patent features are mapped to implementation
+
+☐  Final architecture diagrams are prepared

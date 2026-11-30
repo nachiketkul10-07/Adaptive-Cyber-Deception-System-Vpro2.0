@@ -1,0 +1,50 @@
+%% FIG. 2 — One protected-file request through current API mediation
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as React client
+    participant API as FastAPI /files/access
+    participant Auth as Session and authorization
+    participant Gate as FileInterceptor
+    participant Features as FeatureEngine and anomaly model
+    participant Risk as Risk and trust engines
+    participant Policy as PolicyEngine
+    participant Content as DeceptionEngine
+    participant Files as Protected files and temp directory
+    participant DB as SQLite stores
+
+    User->>UI: Request registered resource
+    UI->>API: POST /files/access (session cookie, CSRF, filename)
+    API->>Auth: Resolve server-side session and user state
+    Auth-->>API: Verified identity and role
+    API->>DB: Load resource registration and policy scope
+    DB-->>API: Resource metadata
+    alt Disabled, out of scope, or insufficient sensitivity ceiling
+        API->>DB: Write denial audit entry
+        API-->>UI: Neutral 404; no adaptive access event or content
+    else Authorized resource
+        API->>Gate: Intercept and constrain resolved path
+        Gate->>Files: Validate path and existence
+        Files-->>Gate: Protected source path
+        API->>DB: Load trust, history, and persistent thresholds
+        DB-->>API: Current context and policy state
+        API->>Features: Compute context and per-user features
+        Features->>DB: Read eligible historical events
+        Features->>Features: Refresh model when trust cadence is due
+        Features-->>Risk: Feature snapshot and anomaly availability
+        Risk->>Risk: Weighted raw risk, then bounded prior-trust adjustment
+        Risk-->>Policy: Effective risk and current thresholds
+        Policy->>Policy: Apply high-risk, sensitive-file, and tier policies
+        alt ORIGINAL
+            Policy-->>API: Return source mode
+            API->>Files: Revalidate source path
+        else MODIFIED or DECOY
+            Policy-->>API: Return generated-content mode
+            API->>Content: Transform source and create unique trace ID
+            Content->>Files: Read source and write ephemeral output
+        end
+        API->>DB: Atomically persist event, trace, trust update, and audit
+        DB-->>API: Event ID and committed state
+        API-->>UI: FileResponse with role-appropriate headers
+        API->>Files: Remove generated artifact after response completion
+    end
