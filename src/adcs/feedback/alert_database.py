@@ -1,6 +1,7 @@
 import sqlite3
 from datetime import datetime
 from adcs.storage.db_config import DATABASE_PATH
+from adcs.feedback.siem_dispatcher import get_alert_dispatcher
 
 
 class AlertDatabase:
@@ -84,6 +85,22 @@ class AlertDatabase:
             alert_id = cursor.lastrowid
             if owns_connection:
                 connection.commit()
+
+            # Asynchronously dispatch alert to configured SIEM endpoints
+            try:
+                dispatcher = get_alert_dispatcher()
+                dispatcher.dispatch_alert(
+                    alert_id=alert_id,
+                    alert_type=alert_type,
+                    trace_id=trace_id,
+                    username=username,
+                    original_filename=original_filename,
+                    generated_filename=generated_filename,
+                    severity=severity,
+                    status="OPEN",
+                )
+            except Exception:
+                pass
         except Exception:
             if owns_connection:
                 connection.rollback()
