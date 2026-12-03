@@ -11,6 +11,7 @@ import type {
   FileAccessHeaders,
   AuditEntry,
   TraceRecord,
+  SandboxActivityEntry,
   UserCreateInput,
   UserUpdateInput,
   AnalystFeedbackType,
@@ -28,6 +29,8 @@ export const usersApi = {
     apiRequest<{ message: string; user_id: number }>(`/users/${id}`, { method: "PATCH", body: input }),
   disable: (id: number) => apiRequest<{ message: string; user_id: number }>(`/users/${id}/disable`, { method: "POST" }),
   enable: (id: number) => apiRequest<{ message: string; user_id: number }>(`/users/${id}/enable`, { method: "POST" }),
+  unblock: (id: number, reason = "Admin verified valid access") =>
+    apiRequest<{ message: string; user_id: number; username: string }>(`/users/${id}/unblock`, { method: "POST", body: { reason } }),
   resetPassword: (id: number) => apiRequest<{ message: string; temporary_password: string }>(`/users/${id}/reset-password`, { method: "POST" }),
   resetMfa: (id: number) => apiRequest<{ message: string }>(`/users/${id}/reset-mfa`, { method: "POST" }),
 };
@@ -75,6 +78,14 @@ export const statsApi = {
 export const traceApi = {
   list: () => apiRequest<{ count: number; traces: TraceRecord[] }>("/traces"),
   check: (content: string) => apiRequest<TraceCheckResult>("/trace/check", { method: "POST", body: { content } }),
+};
+
+export const sandboxApi = {
+  status: () => apiRequest<{ username: string; containment_state: string; account_status: string }>("/sandbox/status"),
+  activity: (username?: string, limit = 100) =>
+    apiRequest<{ count: number; activity: SandboxActivityEntry[] }>(
+      `/sandbox/activity?limit=${limit}${username ? `&username=${encodeURIComponent(username)}` : ""}`,
+    ),
 };
 
 export const settingsApi = {

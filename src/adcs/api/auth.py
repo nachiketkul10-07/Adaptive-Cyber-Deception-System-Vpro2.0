@@ -488,7 +488,8 @@ def get_user_by_username(username: str) -> dict | None:
                password_hash, mfa_secret_encrypted, mfa_enabled,
                account_status, must_change_password, sensitivity_ceiling,
                resource_scope, user_id, full_name, email, temporary_password_expires_at,
-               failed_login_attempts, locked_until
+               failed_login_attempts, locked_until,
+               containment_state, blocked_reason, blocked_at
         FROM users WHERE username = ?
         """,
         (username,),
@@ -841,6 +842,13 @@ def _resolve_session(request: Request) -> tuple:
         invalidate_session(token)
         raise HTTPException(status_code=403, detail="Account role is not recognized. Contact your administrator.")
 
+    if user.get("account_status") == "BLOCKED":
+        invalidate_session(token)
+        raise HTTPException(
+            status_code=403,
+            detail="Account has been blocked due to suspicious activity. Contact an administrator to review and unblock."
+        )
+
     if user.get("account_status") not in ("ACTIVE",):
         raise HTTPException(
             status_code=403,
@@ -957,6 +965,13 @@ def attempt_login(username: str, password: str) -> dict:
         raise HTTPException(
             status_code=403,
             detail="Account credentials not yet provisioned. Contact your administrator."
+        )
+
+    if user.get("account_status") == "BLOCKED":
+        audit(username, "LOGIN_BLOCKED", username, "Account blocked due to suspicious activity", "BLOCKED")
+        raise HTTPException(
+            status_code=403,
+            detail="Account has been blocked due to suspicious activity. Contact an administrator to review and unblock."
         )
 
     if user.get("account_status") != "ACTIVE":

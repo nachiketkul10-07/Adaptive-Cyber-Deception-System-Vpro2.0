@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, KeyRound, MapPin, Pencil, ShieldOff, UserPlus, UserRoundCheck, UserRoundX, Users as UsersIcon } from "lucide-react";
+import { AlertTriangle, KeyRound, MapPin, Pencil, ShieldCheck, ShieldOff, UserPlus, UserRoundCheck, UserRoundX, Users as UsersIcon } from "lucide-react";
 import { usersApi } from "@/api/endpoints";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SearchInput, Pagination } from "@/components/ui/SearchInput";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Badge";
+import { Modal } from "@/components/ui/Modal";
+import { FormField, Input } from "@/components/ui/FormField";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useUsers } from "@/features/users/useUsers";
 import { CreateUserDialog } from "@/features/users/CreateUserDialog";
@@ -49,24 +51,56 @@ const columns: Column<UserManagementRow>[] = [
       <div className="text-[color:var(--color-text-muted)]">Browser reported · unverified</div>
     </div>
   ) : <span className="text-xs text-[color:var(--color-text-muted)]">{r.loginLocationState === "loading" ? "Loading location…" : r.loginLocationState === "unavailable" ? "Location unavailable" : "No consented login location"}</span> },
-  { key: "account_status", header: "Account", render: (r) => <Chip>{r.account_status ?? "DISABLED"}</Chip> },
+  {
+    key: "account_status",
+    header: "Account",
+    render: (r) => (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-1.5">
+          <Chip>{r.account_status ?? "DISABLED"}</Chip>
+          {r.containment_state === "SANDBOXED" && r.account_status !== "BLOCKED" && (
+            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400 border border-amber-500/30">
+              SANDBOXED
+            </span>
+          )}
+        </div>
+        {r.account_status === "BLOCKED" && r.blocked_reason && (
+          <span className="max-w-52 truncate text-[11px] text-red-400" title={r.blocked_reason}>
+            {r.blocked_reason}
+          </span>
+        )}
+      </div>
+    ),
+  },
   { key: "actions", header: "Actions", render: (r) => <UserActions user={r} /> },
 ];
 
 function UserActions({ user }: { user: SystemUser }) {
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
+  const [unblockOpen, setUnblockOpen] = useState(false);
+  const [unblockReason, setUnblockReason] = useState("Admin verified valid access");
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const action = useMutation({
-    mutationFn: async (kind: "toggle" | "password" | "mfa"): Promise<{ message: string; user_id?: number; temporary_password?: string }> => {
+    mutationFn: async (kind: "toggle" | "unblock" | "password" | "mfa"): Promise<{ message: string; user_id?: number; temporary_password?: string }> => {
+      if (kind === "unblock") return usersApi.unblock(user.id, unblockReason.trim() || "Admin verified valid access");
       if (kind === "toggle") return user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? usersApi.disable(user.id) : usersApi.enable(user.id);
       if (kind === "password") return usersApi.resetPassword(user.id);
       return usersApi.resetMfa(user.id);
     },
     onSuccess: async (result, kind) => {
       setTemporaryPassword(("temporary_password" in result ? result.temporary_password : null) ?? null);
-      setNotice(kind === "toggle" ? "Account status updated." : kind === "mfa" ? "MFA reset. User must enroll again." : "Temporary password generated.");
+      if (kind === "unblock") setUnblockOpen(false);
+      setNotice(
+        kind === "unblock"
+          ? "User removed from block and restored to valid access."
+          : kind === "toggle"
+            ? "Account status updated."
+            : kind === "mfa"
+              ? "MFA reset. User must enroll again."
+              : "Temporary password generated.",
+      );
       await queryClient.invalidateQueries({ queryKey: ["users"] });
     },
     onError: (err) => setNotice(err instanceof ApiError ? err.message : "Administrative action failed."),
@@ -76,10 +110,16 @@ function UserActions({ user }: { user: SystemUser }) {
     <Button size="sm" variant="secondary" onClick={() => setEditOpen(true)} title="Edit user attributes">
       <Pencil size={13} /> Edit
     </Button>
-    <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate("toggle")} title={user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable account" : "Enable account"}>
-      {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? <UserRoundX size={13} /> : <UserRoundCheck size={13} />}
-      {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable" : "Enable"}
-    </Button>
+    {user.account_status === "BLOCKED" ? (
+      <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => setUnblockOpen(true)} title="Remove user from block and restore valid access">
+        <ShieldCheck size={13} /> Unblock
+      </Button>
+    ) : (
+      <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate("toggle")} title={user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable account" : "Enable account"}>
+        {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? <UserRoundX size={13} /> : <UserRoundCheck size={13} />}
+        {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable" : "Enable"}
+      </Button>
+    )}
     <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => { setTemporaryPassword(null); action.mutate("password"); }} title="Issue a one-time password">
       <KeyRound size={13} /> Reset password
     </Button>
@@ -89,6 +129,35 @@ function UserActions({ user }: { user: SystemUser }) {
     {notice && <span role="status" className="basis-full text-xs text-[color:var(--color-text-muted)]">{notice}</span>}
     {temporaryPassword && <code className="basis-full select-all break-all text-xs">One-time password: {temporaryPassword}</code>}
     {editOpen && <EditUserDialog user={user} open onClose={() => setEditOpen(false)} />}
+    <Modal
+      open={unblockOpen}
+      onClose={() => setUnblockOpen(false)}
+      title={`Unblock ${user.username}`}
+      footer={
+        <>
+          <Button size="sm" variant="secondary" onClick={() => setUnblockOpen(false)}>Cancel</Button>
+          <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => action.mutate("unblock")}>
+            {action.isPending ? "Unblocking…" : "Confirm Unblock"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        {user.blocked_reason && (
+          <p className="rounded border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">
+            <strong>Block Reason:</strong> {user.blocked_reason}
+          </p>
+        )}
+        <FormField label="Verification / Unblock Justification" htmlFor={`unblock-reason-${user.id}`}>
+          <Input
+            id={`unblock-reason-${user.id}`}
+            value={unblockReason}
+            onChange={(e) => setUnblockReason(e.target.value)}
+            placeholder="Reason for removing user from block"
+          />
+        </FormField>
+      </div>
+    </Modal>
   </div>;
 }
 

@@ -20,6 +20,7 @@ from adcs.risk.feature_engine import FeatureDataUnavailable, FeatureEngine
 from adcs.decision.decision_engine import DecisionEngine
 from adcs.policy.policy_engine import PolicyEngine
 from adcs.deception.deception_engine import DeceptionEngine
+from adcs.deception.sandbox_manager import SandboxManager
 from adcs.feedback.trace_database import TraceDatabase
 from adcs.feedback.trace_monitor import TraceMonitor
 from adcs.feedback.alert_database import AlertDatabase
@@ -281,6 +282,9 @@ policy_engine = PolicyEngine(
 deception_engine = DeceptionEngine(
     os.environ.get("ADCS_DECOYS_PATH", str(Path(__file__).resolve().parents[3] / "data" / "decoys"))
 )
+sandbox_manager = SandboxManager(
+    os.environ.get("ADCS_DECOYS_PATH", str(Path(__file__).resolve().parents[3] / "data" / "decoys"))
+)
 
 trace_database = TraceDatabase()
 
@@ -338,6 +342,57 @@ def _load_decision_thresholds() -> dict[str, float]:
     return thresholds
 
 
+def _trigger_sandbox_block(
+    username: str,
+    reason: str,
+    target_resource: str,
+    source_ip: str | None = None,
+    trace_id: str | None = None,
+) -> None:
+    """Record suspicious controlled-environment activity, block the user, and alert SOC/SIEM."""
+    system_database.record_sandbox_activity(
+        username=username,
+        event_type="SANDBOX_SUSPICIOUS_ACTIVITY",
+        target_resource=target_resource,
+        detail=reason,
+        suspicious=True,
+        severity="HIGH",
+        source_ip=source_ip,
+    )
+    system_database.block_user(
+        username=username,
+        reason=reason,
+        transaction_hook=lambda conn: audit(
+            actor="SYSTEM",
+            action="USER_AUTO_BLOCKED",
+            target=username,
+            detail=reason,
+            status="BLOCKED",
+            connection=conn,
+        ),
+    )
+    alert_database.create_alert(
+        alert_type="SANDBOX_AUTO_BLOCKED",
+        trace_id=trace_id or f"ADCS-BLK-{uuid.uuid4().hex[:10].upper()}",
+        username=username,
+        original_filename=target_resource,
+        generated_filename="ACCOUNT_BLOCKED",
+        severity="HIGH",
+    )
+
+
+class SandboxActivityReport(BaseModel):
+    event_type: str = Field(min_length=2, max_length=80)
+    target_resource: str | None = None
+    detail: str | None = None
+    suspicious: bool = False
+    severity: str = "MEDIUM"
+
+
+class UnblockUserRequest(BaseModel):
+    reason: str = "Admin verified valid access"
+
+
 # ============================================================
 # HEALTH
 # ============================================================
@@ -376,6 +431,23 @@ def access_file(
         # Device is taken from the server-side account record. A body-supplied
         # device label is not trusted as an identity or authorization signal.
         request.device = current_user.get("device") or "registered-device"
+        client_ip = http_request.client.host if http_request.client else None
+        is_sandboxed = (current_user.get("containment_state") or "NORMAL") == "SANDBOXED"
+
+        # If already inside the controlled deception environment and requesting a trap lure,
+        # immediately detect suspicious activity, block the user, and revoke sessions.
+        if is_sandboxed and sandbox_manager.is_trap_lure(request.filename):
+            _trigger_sandbox_block(
+                username=request.username,
+                reason=f"Accessed deception trap lure '{request.filename}' inside controlled environment.",
+                target_resource=request.filename,
+                source_ip=client_ip,
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Suspicious activity detected in controlled environment. Account has been blocked pending administrator review.",
+            )
+
         try:
             resource = system_database.get_file_by_filename(request.filename)
         except Exception as error:
@@ -528,6 +600,36 @@ def access_file(
         elif response_mode == "MODIFIED" and risk_level == "LOW":
             risk_level = "MEDIUM"
 
+        # If the user is already inside the controlled environment and continues
+        # with elevated risk or non-original access, immediately block the account.
+        if is_sandboxed and (response_mode in ("DECOY", "MODIFIED") or risk_level in ("MEDIUM", "HIGH") or effective_risk >= 0.45):
+            _trigger_sandbox_block(
+                username=request.username,
+                reason=f"Continued suspicious access to '{request.filename}' while in controlled environment (risk={effective_risk:.2f}, mode={response_mode}).",
+                target_resource=request.filename,
+                source_ip=client_ip,
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Suspicious activity detected in controlled environment. Account has been blocked pending administrator review.",
+            )
+
+        # Even on low-risk requests while sandboxed, never serve original files;
+        # force DECOY containment and log monitored sandbox access.
+        if is_sandboxed and response_mode == "ORIGINAL":
+            response_mode = "DECOY"
+            policy_name = "CONTROLLED_SANDBOX_CONTAINMENT"
+            policy_reason = "User is isolated inside the controlled deception environment."
+            system_database.record_sandbox_activity(
+                username=request.username,
+                event_type="SANDBOX_MONITORED_ACCESS",
+                target_resource=request.filename,
+                detail=f"Monitored access inside controlled environment (risk={effective_risk:.2f}).",
+                suspicious=False,
+                severity="MEDIUM",
+                source_ip=client_ip,
+            )
+
 
         # ----------------------------------------------------
         # 10. VALIDATE FILE
@@ -675,6 +777,18 @@ def access_file(
                 risk_score,
                 connection=connection,
             )
+            if response_mode == "DECOY" and not is_sandboxed:
+                system_database.set_user_sandboxed(request.username, connection=connection)
+                system_database.record_sandbox_activity(
+                    username=request.username,
+                    event_type="SANDBOX_TRAP_ENTERED",
+                    target_resource=file_path.name,
+                    detail=f"Transitioned to controlled deception environment (risk={effective_risk:.2f}, trace={trace_id}).",
+                    suspicious=False,
+                    severity="HIGH",
+                    source_ip=client_ip,
+                    connection=connection,
+                )
             if trace_id is not None:
                 trace_database.save_trace(
                     trace_id,
@@ -968,6 +1082,52 @@ def enable_user_route(
     return {"message": "User enabled successfully", "user_id": user_id}
 
 
+@app.post("/users/{user_id}/unblock")
+def unblock_user_route(
+    user_id: int,
+    data: UnblockUserRequest | None = None,
+    current_user: dict = Depends(require_recent_step_up),
+):
+    target_user = system_database.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    reason = (data.reason.strip() if data and data.reason else "") or "Admin verified valid access"
+
+    def unblock_user_and_audit(connection):
+        connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
+        audit(
+            actor=current_user["username"],
+            action="USER_UNBLOCKED",
+            target=target_user["username"],
+            detail=f"Removed {target_user['username']} from block: {reason}",
+            status="OK",
+            connection=connection,
+        )
+
+    system_database.unblock_user(
+        user_id,
+        admin_username=current_user["username"],
+        transaction_hook=unblock_user_and_audit,
+    )
+    trust_engine.trust_database.save_trust(
+        target_user["username"], 0.75, 0.0, datetime.now().astimezone().isoformat()
+    )
+    system_database.record_sandbox_activity(
+        username=target_user["username"],
+        event_type="ADMIN_UNBLOCKED",
+        target_resource=None,
+        detail=f"Unblocked by {current_user['username']}: {reason}",
+        suspicious=False,
+        severity="LOW",
+    )
+    return {
+        "message": "User unblocked successfully",
+        "user_id": user_id,
+        "username": target_user["username"],
+    }
+
+
 @app.post("/users/{user_id}/reset-password")
 def reset_user_password_route(
     user_id: int,
@@ -1046,12 +1206,82 @@ def deactivate_user(
 # ============================================================
 
 @app.get("/files")
-def get_files(current_user: dict = Depends(require_user)):
+def get_files(http_request: Request, current_user: dict = Depends(require_user)):
+    if current_user.get("role") == "USER" and (current_user.get("containment_state") or "NORMAL") == "SANDBOXED":
+        lures = sandbox_manager.list_trap_catalog()
+        system_database.record_sandbox_activity(
+            username=current_user["username"],
+            event_type="SANDBOX_FILE_LISTING",
+            target_resource="sandbox_catalog",
+            detail="Sandboxed user listed controlled deception trap files.",
+            suspicious=False,
+            severity="MEDIUM",
+            source_ip=http_request.client.host if http_request.client else None,
+        )
+        return {
+            "count": len(lures),
+            "files": lures,
+            "controlled_environment": True,
+        }
     files = system_database.get_files() if current_user.get("role") == "ADMIN" else _list_user_files(current_user)
     return {
         "count": len(files),
         "files": files
     }
+
+
+@app.get("/sandbox/status")
+def get_sandbox_status(current_user: dict = Depends(require_user)):
+    return {
+        "username": current_user["username"],
+        "containment_state": current_user.get("containment_state") or "NORMAL",
+        "account_status": current_user.get("account_status") or "ACTIVE",
+    }
+
+
+@app.post("/sandbox/activity")
+def report_sandbox_activity(
+    data: SandboxActivityReport,
+    http_request: Request,
+    current_user: dict = Depends(require_user),
+):
+    client_ip = http_request.client.host if http_request.client else None
+    is_sandboxed = (current_user.get("containment_state") or "NORMAL") == "SANDBOXED"
+    should_block = bool(data.suspicious) or (is_sandboxed and data.severity.upper() == "HIGH")
+
+    if should_block:
+        reason = data.detail or f"Suspicious activity '{data.event_type}' detected in controlled environment."
+        _trigger_sandbox_block(
+            username=current_user["username"],
+            reason=reason,
+            target_resource=data.target_resource or "controlled_environment",
+            source_ip=client_ip,
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Suspicious activity detected in controlled environment. Account has been blocked pending administrator review.",
+        )
+
+    event_id = system_database.record_sandbox_activity(
+        username=current_user["username"],
+        event_type=data.event_type,
+        target_resource=data.target_resource,
+        detail=data.detail,
+        suspicious=False,
+        severity=data.severity,
+        source_ip=client_ip,
+    )
+    return {"status": "recorded", "id": event_id, "blocked": False}
+
+
+@app.get("/sandbox/activity")
+def list_sandbox_activity(
+    username: str | None = None,
+    limit: int = 100,
+    current_user: dict = Depends(require_analyst),
+):
+    events = system_database.get_sandbox_activity(username=username, limit=limit)
+    return {"count": len(events), "activity": events}
 
 
 @app.post("/files")

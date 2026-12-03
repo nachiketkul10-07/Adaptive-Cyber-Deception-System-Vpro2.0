@@ -5,7 +5,7 @@ from adcs.storage.db_config import DATABASE_PATH
 
 def _account_status_for_admin(value):
     """Project unknown persisted statuses as disabled in administrative views."""
-    if value in {"ACTIVE", "DISABLED", "PENDING_CREDENTIALS"}:
+    if value in {"ACTIVE", "DISABLED", "PENDING_CREDENTIALS", "BLOCKED"}:
         return value
     return "DISABLED"
 
@@ -148,6 +148,33 @@ class SystemDatabase:
                 target TEXT,
                 detail TEXT,
                 status TEXT NOT NULL
+            )
+        """)
+
+        user_columns = {
+            row[1] for row in cursor.execute("PRAGMA table_info(users)")
+        }
+        for col_name, col_def in (
+            ("containment_state", "TEXT DEFAULT 'NORMAL'"),
+            ("blocked_reason", "TEXT"),
+            ("blocked_at", "TEXT"),
+            ("unblocked_by", "TEXT"),
+            ("unblocked_at", "TEXT"),
+        ):
+            if col_name not in user_columns:
+                cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sandbox_activity (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                target_resource TEXT,
+                detail TEXT,
+                suspicious INTEGER DEFAULT 0,
+                severity TEXT DEFAULT 'MEDIUM',
+                source_ip TEXT,
+                created_at TEXT NOT NULL
             )
         """)
 
@@ -344,7 +371,12 @@ class SystemDatabase:
                 sensitivity_ceiling,
                 resource_scope,
                 created_at,
-                last_login
+                last_login,
+                containment_state,
+                blocked_reason,
+                blocked_at,
+                unblocked_by,
+                unblocked_at
             FROM users
             ORDER BY username
         """)
@@ -373,7 +405,12 @@ class SystemDatabase:
                 "sensitivity_ceiling": row[12] if row[12] is not None else 1.0,
                 "resource_scope": row[13],
                 "created_at": row[14],
-                "last_login": row[15]
+                "last_login": row[15],
+                "containment_state": row[16] or "NORMAL",
+                "blocked_reason": row[17],
+                "blocked_at": row[18],
+                "unblocked_by": row[19],
+                "unblocked_at": row[20],
             })
 
         return users
@@ -385,7 +422,8 @@ class SystemDatabase:
             SELECT
                 id, user_id, username, full_name, email, role, department,
                 device, location, account_status, must_change_password,
-                mfa_enabled, sensitivity_ceiling, resource_scope, created_at, last_login
+                mfa_enabled, sensitivity_ceiling, resource_scope, created_at, last_login,
+                containment_state, blocked_reason, blocked_at, unblocked_by, unblocked_at
             FROM users WHERE id = ?
         """, (user_id,))
         row = cursor.fetchone()
@@ -408,7 +446,12 @@ class SystemDatabase:
             "sensitivity_ceiling": row[12] if row[12] is not None else 1.0,
             "resource_scope": row[13],
             "created_at": row[14],
-            "last_login": row[15]
+            "last_login": row[15],
+            "containment_state": row[16] or "NORMAL",
+            "blocked_reason": row[17],
+            "blocked_at": row[18],
+            "unblocked_by": row[19],
+            "unblocked_at": row[20],
         }
 
     def get_files(self):
@@ -514,6 +557,185 @@ class SystemDatabase:
 
     def activate_user(self, user_id: int, transaction_hook=None):
         self.update_user(user_id, {"account_status": "ACTIVE"}, transaction_hook)
+
+    def set_user_sandboxed(self, username: str, connection=None):
+        """Place an active user into the controlled deception sandbox."""
+        owns_connection = connection is None
+        if owns_connection:
+            connection = sqlite3.connect(self.database_path)
+            connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(
+                """
+                UPDATE users
+                SET containment_state = 'SANDBOXED'
+                WHERE username = ? AND account_status = 'ACTIVE'
+                """,
+                (username,),
+            )
+            if owns_connection:
+                connection.commit()
+        except Exception:
+            if owns_connection:
+                connection.rollback()
+            raise
+        finally:
+            if owns_connection:
+                connection.close()
+
+    def block_user(self, username: str, reason: str, transaction_hook=None, connection=None):
+        """Immediately block a user account and revoke all active sessions."""
+        owns_connection = connection is None
+        if owns_connection:
+            connection = sqlite3.connect(self.database_path)
+            connection.execute("BEGIN IMMEDIATE")
+        try:
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            connection.execute(
+                """
+                UPDATE users
+                SET account_status = 'BLOCKED',
+                    containment_state = 'BLOCKED',
+                    blocked_reason = ?,
+                    blocked_at = ?
+                WHERE username = ?
+                """,
+                (reason, now, username),
+            )
+            connection.execute("DELETE FROM sessions WHERE username = ?", (username,))
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            if owns_connection:
+                connection.commit()
+        except Exception:
+            if owns_connection:
+                connection.rollback()
+            raise
+        finally:
+            if owns_connection:
+                connection.close()
+
+    def unblock_user(self, user_id: int, admin_username: str, transaction_hook=None):
+        """Restore a blocked user to ACTIVE/NORMAL state on explicit admin approval."""
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            connection.execute(
+                """
+                UPDATE users
+                SET account_status = 'ACTIVE',
+                    containment_state = 'NORMAL',
+                    blocked_reason = NULL,
+                    blocked_at = NULL,
+                    unblocked_by = ?,
+                    unblocked_at = ?,
+                    failed_login_attempts = 0,
+                    locked_until = NULL
+                WHERE id = ?
+                """,
+                (admin_username, now, user_id),
+            )
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def record_sandbox_activity(
+        self,
+        username: str,
+        event_type: str,
+        target_resource: str | None = None,
+        detail: str | None = None,
+        suspicious: bool = False,
+        severity: str = "MEDIUM",
+        source_ip: str | None = None,
+        connection=None,
+    ) -> int:
+        owns_connection = connection is None
+        if owns_connection:
+            connection = sqlite3.connect(self.database_path)
+            connection.execute("BEGIN IMMEDIATE")
+        try:
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                INSERT INTO sandbox_activity (
+                    username, event_type, target_resource, detail,
+                    suspicious, severity, source_ip, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    username,
+                    event_type,
+                    target_resource,
+                    detail,
+                    1 if suspicious else 0,
+                    severity,
+                    source_ip,
+                    now,
+                ),
+            )
+            row_id = cursor.lastrowid
+            if owns_connection:
+                connection.commit()
+            return row_id
+        except Exception:
+            if owns_connection:
+                connection.rollback()
+            raise
+        finally:
+            if owns_connection:
+                connection.close()
+
+    def get_sandbox_activity(self, username: str | None = None, limit: int = 100):
+        connection = sqlite3.connect(self.database_path)
+        cursor = connection.cursor()
+        if username:
+            cursor.execute(
+                """
+                SELECT id, username, event_type, target_resource, detail,
+                       suspicious, severity, source_ip, created_at
+                FROM sandbox_activity
+                WHERE username = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (username, limit),
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT id, username, event_type, target_resource, detail,
+                       suspicious, severity, source_ip, created_at
+                FROM sandbox_activity
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            )
+        rows = cursor.fetchall()
+        connection.close()
+        return [
+            {
+                "id": row[0],
+                "username": row[1],
+                "event_type": row[2],
+                "target_resource": row[3],
+                "detail": row[4],
+                "suspicious": bool(row[5]),
+                "severity": row[6],
+                "source_ip": row[7],
+                "created_at": row[8],
+            }
+            for row in rows
+        ]
 
     def update_user_security_fields(self, user_id: int, updates: dict, transaction_hook=None):
         allowed_fields = {

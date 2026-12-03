@@ -8,6 +8,7 @@ import { Chip } from "@/components/ui/Badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useFiles } from "@/features/files/useFiles";
 import { useFileAccessRequest } from "@/features/files/useFileAccessRequest";
+import { useAuth } from "@/app/AuthContext";
 import { useClientTable } from "@/lib/useClientTable";
 import { ApiError } from "@/lib/apiError";
 import type { ProtectedFile } from "@/types/api";
@@ -16,6 +17,7 @@ import type { ProtectedFile } from "@/types/api";
 // only what they need to decide which file to request.
 export function MyFilesView() {
   const { data, isLoading, isError, error, refetch } = useFiles();
+  const { refresh } = useAuth();
   const request = useFileAccessRequest();
   const [feedback, setFeedback] = useState<{ file: string; ok: boolean; message: string } | null>(null);
 
@@ -25,6 +27,11 @@ export function MyFilesView() {
       await request.mutateAsync(file.filename);
       setFeedback({ file: file.filename, ok: true, message: "Request processed. Check your downloads." });
     } catch (err) {
+      if (err instanceof ApiError && err.status === 403 && err.message.toLowerCase().includes("blocked")) {
+        setFeedback({ file: file.filename, ok: false, message: err.message });
+        await refresh();
+        return;
+      }
       setFeedback({ file: file.filename, ok: false, message: err instanceof ApiError ? err.message : "Request failed." });
     }
   }

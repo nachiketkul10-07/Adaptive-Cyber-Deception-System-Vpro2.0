@@ -19,6 +19,11 @@ export interface SystemUser {
   must_change_password?: boolean;
   sensitivity_ceiling?: number;
   resource_scope?: string;
+  containment_state?: "NORMAL" | "SANDBOXED" | "BLOCKED";
+  blocked_reason?: string | null;
+  blocked_at?: string | null;
+  unblocked_by?: string | null;
+  unblocked_at?: string | null;
   created_at?: string;
   last_login?: string;
 }
@@ -82,6 +87,18 @@ export interface SecurityAlert {
   detected_at: string;
   severity: AlertSeverity;
   status: AlertStatus;
+}
+
+export interface SandboxActivityEntry {
+  id: number;
+  username: string;
+  event_type: string;
+  target_resource: string | null;
+  detail: string | null;
+  suspicious: boolean;
+  severity: AlertSeverity;
+  source_ip: string | null;
+  created_at: string;
 }
 
 export interface AlertStatusHistoryEntry {
