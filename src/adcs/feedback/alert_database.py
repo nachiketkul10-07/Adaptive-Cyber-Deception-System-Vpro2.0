@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from adcs.storage.db_config import DATABASE_PATH
 from adcs.feedback.siem_dispatcher import get_alert_dispatcher
 
@@ -80,7 +80,7 @@ class AlertDatabase:
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 alert_type, trace_id, username, original_filename,
-                generated_filename, datetime.now().isoformat(), severity, "OPEN",
+                generated_filename, datetime.now(timezone.utc).isoformat(), severity, "OPEN",
             ))
             alert_id = cursor.lastrowid
             if owns_connection:
