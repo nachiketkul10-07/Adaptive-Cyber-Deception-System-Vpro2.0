@@ -49,10 +49,10 @@ function ProfileMenu({ user }: { user: AuthenticatedIdentity }) {
 
       {open && (
         <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div
             role="menu"
-            className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-[color:var(--color-border-default)] bg-[color:var(--color-surface-2)] p-1.5 shadow-2xl backdrop-blur-md"
+            className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-[color:var(--color-border-default)] bg-[color:var(--color-surface-2)] p-1.5 shadow-2xl backdrop-blur-md"
           >
             <div className="border-b border-[color:var(--color-border-subtle)] px-3 py-2 mb-1">
               <p className="text-xs font-bold text-[color:var(--color-text-primary)]">{user.username}</p>
@@ -94,7 +94,7 @@ export function Topbar({ user, onOpenMobileNav }: { user: AuthenticatedIdentity;
   const [demoOpen, setDemoOpen] = useState(false);
   const alertsPath = user.role === "ADMIN" ? "/admin/alerts" : "/analyst/alerts";
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between border-b border-[color:var(--color-border-default)] bg-[color:var(--color-bg-raised)]/90 px-4 sm:px-6 backdrop-blur-md">
+    <header className="relative z-30 flex h-16 shrink-0 items-center justify-between border-b border-[color:var(--color-border-default)] bg-[color:var(--color-bg-raised)]/90 px-4 sm:px-6 backdrop-blur-md">
       <div className="flex items-center gap-3 flex-1 max-w-md">
         <button onClick={onOpenMobileNav} aria-label="Open navigation" className="text-[color:var(--color-text-secondary)] hover:text-[color:var(--color-text-primary)] lg:hidden">
           <Menu size={20} />

@@ -62,7 +62,7 @@ export function CyberCursorReticle() {
     <div
       ref={containerRef}
       aria-hidden="true"
-      className="pointer-events-none fixed left-0 top-0 z-50 -ml-5 -mt-5 h-10 w-10"
+      className="pointer-events-none fixed left-0 top-0 z-[9999] -ml-5 -mt-5 h-10 w-10"
     >
       {/* Outer Watermelon Mint dashed radar ring */}
       <div
