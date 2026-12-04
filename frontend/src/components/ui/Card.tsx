@@ -1,7 +1,7 @@
 import type { HTMLAttributes, MouseEvent } from "react";
 import { cn } from "@/lib/cn";
 
-export function Card({ className, onMouseMove, ...props }: HTMLAttributes<HTMLDivElement>) {
+export function Card({ className, children, onMouseMove, ...props }: HTMLAttributes<HTMLDivElement>) {
   function handleMouseMove(e: MouseEvent<HTMLDivElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
     e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
@@ -17,7 +17,9 @@ export function Card({ className, onMouseMove, ...props }: HTMLAttributes<HTMLDi
         className,
       )}
       {...props}
-    />
+    >
+      <div className="cyber-hud-corners h-full w-full">{children}</div>
+    </div>
   );
 }
 

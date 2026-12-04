@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { cn } from "@/lib/cn";
@@ -24,8 +25,19 @@ interface MetricCardProps {
 }
 
 export function MetricCard({ label, value, icon: Icon, tone = "primary", hint, trend }: MetricCardProps) {
+  function handleMouseMove(e: MouseEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    e.currentTarget.style.transform = `perspective(900px) rotateX(${(-y * 5).toFixed(2)}deg) rotateY(${(x * 5).toFixed(2)}deg) translateY(-2px)`;
+  }
+
+  function handleMouseLeave(e: MouseEvent<HTMLDivElement>) {
+    e.currentTarget.style.transform = "";
+  }
+
   return (
-    <Card className="group p-5">
+    <Card className="group p-5" onMouseMove={handleMouseMove} onMouseLeave={handleMouseLeave}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium uppercase tracking-wider text-[color:var(--color-text-muted)]">{label}</p>

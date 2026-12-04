@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import { HelpCircle, LogOut, X } from "lucide-react";
 import { ADCSBrand } from "@/components/brand/ADCSBrand";
+import { CyberText } from "@/components/ui/CyberText";
 import { navByRole } from "@/features/navigation/navConfig";
 import { useAuth } from "@/app/AuthContext";
 import type { AppRole } from "@/types/auth";
@@ -39,7 +40,7 @@ function NavList({ role, onNavigate }: { role: AppRole; onNavigate?: () => void 
                   <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-[color:var(--color-primary-500)]" />
                 )}
                 <item.icon size={18} className={cn("transition-transform group-hover:scale-110", isActive ? "text-[color:var(--color-primary-400)]" : "text-[color:var(--color-text-muted)]")} />
-                <span>{item.label}</span>
+                <CyberText text={item.label} />
               </>
             )}
           </NavLink>

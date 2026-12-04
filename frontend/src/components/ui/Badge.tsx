@@ -15,7 +15,8 @@ function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs font-medium capitalize",
+        "cyber-badge inline-flex items-center rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs font-medium capitalize",
+        tone === "critical" && "cyber-badge-critical",
         toneClasses[tone],
       )}
     >
