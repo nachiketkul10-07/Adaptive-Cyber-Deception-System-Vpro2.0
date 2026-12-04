@@ -37,8 +37,8 @@ export function DataTable<T>({ columns, rows, getRowKey, onRowClick }: DataTable
               key={getRowKey(row)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               className={cn(
-                "border-b border-[color:var(--color-border-subtle)] last:border-0",
-                onRowClick && "cursor-pointer hover:bg-[color:var(--color-surface-2)]",
+                "cyber-row border-b border-[color:var(--color-border-subtle)] last:border-0",
+                onRowClick && "cursor-pointer",
               )}
             >
               {columns.map((col) => (

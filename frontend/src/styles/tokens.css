@@ -1,38 +1,38 @@
-/* ADCS design tokens. Single source of truth for color, spacing and type. */
+/* ADCS Watermelon Cyber design tokens. Single source of truth for color, spacing and type. */
 @theme {
-  /* Backgrounds */
-  --color-bg-base: #050a0d;
-  --color-bg-raised: #071218;
-  --color-bg-sunken: #030608;
+  /* Backgrounds (Deep Watermelon Rind Obsidian) */
+  --color-bg-base: #050a0c;
+  --color-bg-raised: #081317;
+  --color-bg-sunken: #030709;
 
   /* Surfaces (cards, panels) */
-  --color-surface-1: #0d1b21;
-  --color-surface-2: #10242a;
-  --color-surface-3: #132b31;
+  --color-surface-1: #0c1a20;
+  --color-surface-2: #10232a;
+  --color-surface-3: #142c33;
 
   /* Borders */
-  --color-border-subtle: #16303670;
-  --color-border-default: #1c3a41;
-  --color-border-strong: #2a4d55;
-  --color-border-accent: #19d3c555;
+  --color-border-subtle: #16323878;
+  --color-border-default: #1c3d44;
+  --color-border-strong: #29525a;
+  --color-border-accent: #19d3a266;
 
-  /* Primary (cyan/teal) */
-  --color-primary-400: #38e0d1;
-  --color-primary-500: #19d3c5;
-  --color-primary-600: #16c7be;
-  --color-primary-700: #0fa89e;
-  --color-primary-glow: #19d3c530;
+  /* Primary (Watermelon Mint / Cyber Emerald) */
+  --color-primary-400: #3ee6b8;
+  --color-primary-500: #19d3a2;
+  --color-primary-600: #13b88d;
+  --color-primary-700: #0e9471;
+  --color-primary-glow: #19d3a233;
 
-  /* Secondary (amber/gold, restrained) */
-  --color-secondary-400: #f2c45b;
+  /* Secondary (Amber/Gold) */
+  --color-secondary-400: #f4c96b;
   --color-secondary-500: #e7b44a;
   --color-secondary-600: #cf9c34;
 
-  /* Status */
-  --color-critical-400: #f37a7a;
-  --color-critical-500: #ef5b5b;
-  --color-critical-600: #d84545;
-  --color-success-400: #4fe0b0;
+  /* Status (Watermelon Coral / Crimson Alert + Emerald Success) */
+  --color-critical-400: #fb7185;
+  --color-critical-500: #f43f5e;
+  --color-critical-600: #e11d48;
+  --color-success-400: #4fe6b5;
   --color-success-500: #27d49a;
   --color-success-600: #1cb684;
   --color-info-400: #6fb8ff;
@@ -40,23 +40,24 @@
   --color-info-600: #3690e8;
 
   /* Text */
-  --color-text-primary: #eaf4f2;
-  --color-text-secondary: #b7cbc8;
-  --color-text-muted: #8ea5a3;
-  --color-text-disabled: #5a6e6c;
+  --color-text-primary: #ecf6f3;
+  --color-text-secondary: #b7ccc7;
+  --color-text-muted: #8aa39f;
+  --color-text-disabled: #586e6b;
 
   /* Typography */
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
 
-  /* Radius: medium, not pill-shaped */
+  /* Radius */
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
 
-  /* Shadows: restrained glow, not neon */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(25, 211, 197, 0.04);
-  --shadow-glow-primary: 0 0 24px rgba(25, 211, 197, 0.12);
-  --shadow-glow-critical: 0 0 24px rgba(239, 91, 91, 0.14);
+  /* Shadows & Cyber Glows */
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(25, 211, 162, 0.05);
+  --shadow-glow-primary: 0 0 24px rgba(25, 211, 162, 0.16);
+  --shadow-glow-critical: 0 0 24px rgba(244, 63, 94, 0.18);
+  --shadow-glow-secondary: 0 0 22px rgba(231, 180, 74, 0.14);
 }

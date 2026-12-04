@@ -77,6 +77,10 @@ export function Sidebar({ role, mobileOpen, onCloseMobile }: SidebarProps) {
       <aside className="circuit-motif hidden w-64 shrink-0 flex-col border-r border-[color:var(--color-border-default)] bg-[color:var(--color-bg-raised)] lg:flex">
         <div className="border-b border-[color:var(--color-border-subtle)] px-4 py-5">
           <ADCSBrand variant="full" />
+          <div className="mt-3 flex items-center gap-2 rounded-md border border-[color:var(--color-border-accent)] bg-[color:var(--color-surface-1)]/80 px-2.5 py-1.5 text-[11px] font-mono text-[color:var(--color-primary-400)]">
+            <span className="cyber-pulse-dot h-2 w-2 rounded-full bg-[color:var(--color-primary-500)]" />
+            <span>ACTIVE SHIELD · {role}</span>
+          </div>
         </div>
         <NavList role={role} />
       </aside>

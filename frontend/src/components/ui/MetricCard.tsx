@@ -25,11 +25,11 @@ interface MetricCardProps {
 
 export function MetricCard({ label, value, icon: Icon, tone = "primary", hint, trend }: MetricCardProps) {
   return (
-    <Card className="relative overflow-hidden p-5 transition-all duration-200 hover:border-[color:var(--color-border-accent)]">
+    <Card className="group p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium uppercase tracking-wider text-[color:var(--color-text-muted)]">{label}</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-[color:var(--color-text-primary)] font-mono">{value}</p>
+          <p className="mt-2 text-2xl font-bold tracking-tight text-[color:var(--color-text-primary)] font-mono transition-colors group-hover:text-[color:var(--color-primary-400)]">{value}</p>
           {(hint || trend) && (
             <div className="mt-2 flex items-center gap-2 text-xs">
               {trend && (
@@ -46,7 +46,7 @@ export function MetricCard({ label, value, icon: Icon, tone = "primary", hint, t
             </div>
           )}
         </div>
-        <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 hover:scale-105", iconTone[tone])}>
+        <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-110 group-hover:rotate-3", iconTone[tone])}>
           <Icon size={20} />
         </div>
       </div>
