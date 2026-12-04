@@ -1,4 +1,5 @@
 import uuid
+import base64
 import secrets
 import sqlite3
 import os
@@ -1283,6 +1284,73 @@ def list_sandbox_activity(
 ):
     events = system_database.get_sandbox_activity(username=username, limit=limit)
     return {"count": len(events), "activity": events}
+
+
+class FileUploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_base64: str = Field(min_length=1)
+    owner_department: str = Field(min_length=1, max_length=80)
+    sensitivity: float = Field(ge=0.0, le=1.0)
+    file_type: str = Field(min_length=1, max_length=20)
+    access_scope: str = "ALL"
+    status: str = "ENABLED"
+
+
+@app.post("/files/upload")
+def upload_protected_file(
+    request: FileUploadRequest,
+    current_user: dict = Depends(require_recent_step_up),
+):
+    if not request.access_scope.strip():
+        raise HTTPException(status_code=422, detail="Resource access scope must be a non-empty explicit value.")
+    if request.status not in {"ENABLED", "DISABLED"}:
+        raise HTTPException(status_code=422, detail="Resource status must be ENABLED or DISABLED.")
+
+    safe_name = Path(request.filename.strip()).name
+    if not safe_name or safe_name in {".", ".."} or any(sep in request.filename for sep in ("/", "\\")):
+        raise HTTPException(status_code=422, detail="Filename must be a plain filename without directory paths.")
+
+    try:
+        raw_bytes = base64.b64decode(request.content_base64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Invalid base64 file content.")
+
+    if len(raw_bytes) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 25 MB limit.")
+
+    target_path = (interceptor.protected_folder / safe_name).resolve()
+    if interceptor.protected_folder not in target_path.parents:
+        raise HTTPException(status_code=403, detail="Invalid target path.")
+
+    interceptor.protected_folder.mkdir(parents=True, exist_ok=True)
+    target_path.write_bytes(raw_bytes)
+
+    try:
+        resource_id = system_database.add_file(
+            safe_name,
+            request.owner_department,
+            request.sensitivity,
+            request.file_type,
+            request.access_scope,
+            request.status,
+            transaction_hook=lambda connection, created_id, res_id: audit(
+                actor=current_user["username"],
+                action="FILE_UPLOADED",
+                target=safe_name,
+                detail=f"Uploaded and registered protected file {safe_name} ({len(raw_bytes)} bytes)",
+                status="OK",
+                connection=connection,
+            ),
+        )
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="A protected file with that filename already exists.")
+
+    return {
+        "message": "Protected file uploaded and registered successfully",
+        "filename": safe_name,
+        "resource_id": resource_id,
+        "bytes": len(raw_bytes),
+    }
 
 
 @app.post("/files")

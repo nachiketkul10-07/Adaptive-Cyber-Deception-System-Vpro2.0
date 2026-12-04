@@ -40,6 +40,19 @@ export const filesApi = {
   get: (id: number) => apiRequest<{ file: ProtectedFile }>(`/files/${id}`),
   create: (input: Partial<ProtectedFile> & { filename: string; owner_department: string; sensitivity: number; file_type: string }) =>
     apiRequest<{ message: string; filename: string; resource_id: string }>("/files", { method: "POST", body: input }),
+  upload: (input: {
+    filename: string;
+    content_base64: string;
+    owner_department: string;
+    sensitivity: number;
+    file_type: string;
+    access_scope?: string;
+    status?: string;
+  }) =>
+    apiRequest<{ message: string; filename: string; resource_id: string; bytes: number }>("/files/upload", {
+      method: "POST",
+      body: input,
+    }),
   update: (id: number, input: Partial<ProtectedFile>) =>
     apiRequest<{ message: string; file_id: number }>(`/files/${id}`, { method: "PATCH", body: input }),
   delete: (id: number) => apiRequest<{ message: string; file_id: number }>(`/files/${id}`, { method: "DELETE" }),

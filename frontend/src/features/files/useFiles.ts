@@ -14,6 +14,22 @@ export function useRegisterFile() {
   });
 }
 
+export function useUploadFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      filename: string;
+      content_base64: string;
+      owner_department: string;
+      sensitivity: number;
+      file_type: string;
+      access_scope?: string;
+      status?: string;
+    }) => filesApi.upload(input),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["files"] }),
+  });
+}
+
 export function sensitivityLabel(value: number): "Low" | "Medium" | "High" {
   if (value >= 0.7) return "High";
   if (value >= 0.4) return "Medium";

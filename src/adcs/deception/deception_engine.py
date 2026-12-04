@@ -18,7 +18,7 @@ from zipfile import BadZipFile, ZipFile
 from openpyxl import load_workbook
 
 _LABELED_SENSITIVE_VALUE_RE = re.compile(
-    r"(?i)(password|credential|secret|token|ssn|salary|income|account|card|phone|email|address|private|confidential)"
+    r"(?i)(password|credential|secret|token|ssn|salary|income|budget|revenue|balance|account|card|phone|email|address|private|confidential)"
     r"([ \t]*[:=][ \t]*)"
     r"(?:([^\s,;]+(?:,\d{2,4})+(?:\.\d+)?|[^\s,;]+))"
 )
@@ -227,30 +227,6 @@ class DeceptionEngine:
             modified_lines
         )
 
-
-        trace_text = (
-
-            "\n\n"
-            "========================================\n"
-            "ADCS SECURITY METADATA\n"
-            "========================================\n"
-            "Trace ID: "
-            + trace_id
-            + "\n"
-            "Response Mode: MODIFIED\n"
-            "Generated At: "
-            + datetime.now().isoformat()
-            + "\n"
-            "========================================\n"
-        )
-
-
-        modified_content = (
-            modified_content
-            + trace_text
-        )
-
-
         with open(
             output_path,
             "w",
@@ -286,30 +262,12 @@ class DeceptionEngine:
         decoy_content = self.replace_text_with_decoy_values(
             content
         )
-
-
-        trace_text = (
-
-            "\n\n"
-            "========================================\n"
-            "ADCS SECURITY METADATA\n"
-            "========================================\n"
-            "Trace ID: "
-            + trace_id
-            + "\n"
-            "Response Mode: DECOY\n"
-            "Generated At: "
-            + datetime.now().isoformat()
-            + "\n"
-            "========================================\n"
-        )
-
-
-        decoy_content = (
-            decoy_content
-            + trace_text
-        )
-
+        if re.search(r"\b(salary|income|budget|revenue|payroll)\b", decoy_content, re.IGNORECASE):
+            decoy_content = re.sub(
+                r"\b([2-9]\d{4,6})\b",
+                lambda m: str(secrets.randbelow(135001) + 45000) if int(m.group(1)) != 2026 else m.group(1),
+                decoy_content,
+            )
 
         with open(
             output_path,
@@ -479,14 +437,6 @@ class DeceptionEngine:
                     elif isinstance(cell.value, str):
                         cell.value = self._transform_document_text(cell.value, decoy)
 
-            metadata_row = max_row + 2
-            worksheet.cell(metadata_row, 1).value = "ADCS TRACE ID"
-            worksheet.cell(metadata_row, 2).value = trace_id
-            worksheet.cell(metadata_row + 1, 1).value = "RESPONSE MODE"
-            worksheet.cell(metadata_row + 1, 2).value = "DECOY" if decoy else "MODIFIED"
-            worksheet.cell(metadata_row + 2, 1).value = "GENERATED AT"
-            worksheet.cell(metadata_row + 2, 2).value = datetime.now().isoformat()
-
         # Remove source identity/content metadata that is not needed in the
         # transformed response.
         for property_name in (
@@ -563,7 +513,7 @@ class DeceptionEngine:
     @staticmethod
     def _is_sensitive_field(field_name):
         return bool(re.search(
-            r"password|credential|secret|token|ssn|salary|income|account|card|email|phone|address|private|confidential",
+            r"password|credential|secret|token|ssn|salary|income|budget|revenue|balance|account|card|email|phone|address|private|confidential",
             str(field_name),
             re.IGNORECASE,
         ))
@@ -573,16 +523,18 @@ class DeceptionEngine:
             return value
         if not decoy:
             return "[REDACTED]"
+        raw_str = str(value).strip()
         key = str(field_name).casefold()
         if "email" in key:
             return f"employee{secrets.randbelow(9000) + 1000}@example.invalid"
-        if any(part in key for part in ("salary", "income", "amount")):
-            return str(secrets.randbelow(135001) + 45000)
+        if any(part in key for part in ("salary", "income", "amount", "budget", "revenue", "balance")):
+            new_amount = secrets.randbelow(180000) + 45000
+            return f"${new_amount:,}" if raw_str.startswith("$") else str(new_amount)
         if any(part in key for part in ("account", "card", "phone", "ssn")):
-            return "".join(str(secrets.randbelow(10)) for _ in str(value))
+            return "".join(str(secrets.randbelow(10)) if ch.isdigit() else ch for ch in raw_str)
         if any(part in key for part in ("password", "credential", "token", "secret")):
-            return "ADCS-" + secrets.token_urlsafe(12)
-        return self.create_fake_text_value(str(value))
+            return "sk_live_" + secrets.token_hex(10)
+        return self.create_fake_text_value(raw_str)
 
     def transform_csv_file(self, original_path, output_path, trace_id, decoy=False):
         with open(original_path, "r", encoding="utf-8-sig", newline="") as source:
@@ -594,9 +546,6 @@ class DeceptionEngine:
                 dialect = csv.excel
             reader = csv.DictReader(source, dialect=dialect)
             fieldnames = list(reader.fieldnames or [])
-            marker_column = "ADCS_TRACE_ID"
-            if marker_column not in fieldnames:
-                fieldnames.append(marker_column)
             rows = list(reader)
 
         with open(output_path, "w", encoding="utf-8", newline="") as destination:
@@ -605,9 +554,8 @@ class DeceptionEngine:
             for row in rows:
                 transformed = {
                     name: self._transform_field(name, row.get(name), decoy)
-                    for name in fieldnames if name != marker_column
+                    for name in fieldnames
                 }
-                transformed[marker_column] = trace_id
                 writer.writerow(transformed)
 
     def transform_docx_file(self, original_path, output_path, trace_id, decoy=False):
@@ -637,8 +585,6 @@ class DeceptionEngine:
                     continue
                 visited_stories.add(part_name)
                 self._transform_docx_story(story, decoy, qn, visited_cells)
-        marker = document.add_paragraph()
-        marker.add_run(f"ADCS TRACE ID: {trace_id} | RESPONSE: {'DECOY' if decoy else 'MODIFIED'}")
         document.save(output_path)
 
     @staticmethod
@@ -824,30 +770,18 @@ class DeceptionEngine:
                     # prevents an OCR layer from hiding sensitive image pixels.
                     page.apply_redactions(images=2, graphics=0, text=0)
 
-            last_page = document[-1]
-            marker = f"ADCS TRACE ID: {trace_id} | RESPONSE: {'DECOY' if decoy else 'MODIFIED'}"
-            last_page.insert_text(
-                (36, max(18, last_page.rect.height - 18)),
-                marker,
-                fontname="helv",
-                fontsize=6,
-                color=(0.15, 0.15, 0.15),
-            )
             document.set_metadata({})
             document.save(str(output_path), garbage=4, deflate=True, clean=True)
         finally:
             document.close()
 
-        # Reopen the actual output and verify page geometry, trace marker, and
+        # Reopen the actual output and verify page geometry and
         # that values we masked are no longer searchable in the saved file.
         with pymupdf.open(str(output_path)) as generated:
             if not generated.page_count:
                 raise ValueError("The transformed PDF has no pages.")
             if generated.page_count != page_number + 1:
                 raise ValueError("The transformed PDF page count changed unexpectedly.")
-            extracted = "\n".join(page.get_text("text") for page in generated)
-            if marker not in extracted:
-                raise ValueError("The transformed PDF trace marker could not be verified.")
             for source_page, original_value in removed_values:
                 if generated[source_page].search_for(original_value):
                     raise ValueError("Sensitive PDF text remains after redaction.")

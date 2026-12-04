@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Bell, ChevronDown, LogOut, Menu, Sparkles } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Menu, Play } from "lucide-react";
 import { Link } from "react-router-dom";
 import { HelpCircle, KeyRound, ShieldCheck, UserCheck } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
 import { useAlerts } from "@/features/alerts/useAlerts";
 import { roleLabel } from "@/features/navigation/navConfig";
-import { DemoWalkthroughModal } from "@/features/demo/DemoWalkthroughModal";
+import { ProjectSimulationModal } from "@/features/demo/ProjectSimulationModal";
 import type { AuthenticatedIdentity } from "@/types/auth";
 
 function AlertsIndicator({ to }: { to: string }) {
@@ -106,16 +106,16 @@ export function Topbar({ user, onOpenMobileNav }: { user: AuthenticatedIdentity;
           type="button"
           onClick={() => setDemoOpen(true)}
           className="flex items-center gap-1.5 rounded-lg border border-[color:var(--color-primary-500)]/40 bg-[color:var(--color-primary-500)]/10 px-3 py-1.5 text-xs font-semibold text-[color:var(--color-primary-400)] hover:bg-[color:var(--color-primary-500)]/20 transition-all shadow-[var(--shadow-glow-primary)]"
-          title="Open interactive demo & presentation guide"
+          title="Run end-to-end ADCS & Sandbox simulation"
         >
-          <Sparkles size={14} />
-          <span>Interactive Demo</span>
+          <Play size={14} />
+          <span>Run Simulation</span>
         </button>
         {(user.role === "ANALYST" || user.role === "ADMIN") && <AlertsIndicator to={alertsPath} />}
         <ProfileMenu user={user} />
       </div>
 
-      {demoOpen && <DemoWalkthroughModal open={demoOpen} onClose={() => setDemoOpen(false)} defaultUsername={user.username} />}
+      {demoOpen && <ProjectSimulationModal open={demoOpen} onClose={() => setDemoOpen(false)} />}
     </header>
   );
 }

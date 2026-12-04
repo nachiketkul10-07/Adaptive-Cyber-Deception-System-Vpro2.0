@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FileLock2, FilePlus2, Sparkles } from "lucide-react";
+import { FileLock2, FilePlus2, Play } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SearchInput, Pagination } from "@/components/ui/SearchInput";
@@ -8,7 +8,7 @@ import { Chip } from "@/components/ui/Badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useFiles, sensitivityLabel } from "@/features/files/useFiles";
 import { RegisterFileDialog } from "@/features/files/RegisterFileDialog";
-import { DemoWalkthroughModal } from "@/features/demo/DemoWalkthroughModal";
+import { ProjectSimulationModal } from "@/features/demo/ProjectSimulationModal";
 import { useClientTable } from "@/lib/useClientTable";
 import { ApiError } from "@/lib/apiError";
 import type { ProtectedFile } from "@/types/api";
@@ -76,10 +76,10 @@ export function ProtectedFilesView() {
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="secondary" onClick={() => setDemoOpen(true)} className="gap-2">
-            <Sparkles size={15} /> Guided Demo
+            <Play size={15} /> Run Simulation
           </Button>
           <Button size="sm" onClick={() => setRegisterOpen(true)} className="gap-2 shadow-[var(--shadow-glow-primary)]">
-            <FilePlus2 size={15} /> Register New File
+            <FilePlus2 size={15} /> Upload / Register File
           </Button>
         </div>
       </div>
@@ -130,7 +130,7 @@ export function ProtectedFilesView() {
       </Card>
 
       <RegisterFileDialog open={registerOpen} onClose={() => setRegisterOpen(false)} />
-      {demoOpen && <DemoWalkthroughModal open={demoOpen} onClose={() => setDemoOpen(false)} />}
+      {demoOpen && <ProjectSimulationModal open={demoOpen} onClose={() => setDemoOpen(false)} />}
     </div>
   );
 }

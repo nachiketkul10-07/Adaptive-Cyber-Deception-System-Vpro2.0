@@ -54,8 +54,8 @@ def test_csv_transforms_preserve_columns_rows_and_add_distinct_trace(tmp_path):
     assert modified_rows[0]["email"] == modified_rows[0]["salary"] == "[REDACTED]"
     assert decoy_rows[0]["email"].endswith("@example.invalid")
     assert decoy_rows[0]["salary"] != "72000"
-    assert modified_rows[0]["ADCS_TRACE_ID"] == modified_trace
-    assert decoy_rows[0]["ADCS_TRACE_ID"] == decoy_trace
+    assert "ADCS_TRACE_ID" not in modified_rows[0]
+    assert "ADCS_TRACE_ID" not in decoy_rows[0]
 
 
 def test_docx_transform_preserves_table_schema_and_masks_sensitive_cells(tmp_path):
@@ -76,7 +76,7 @@ def test_docx_transform_preserves_table_schema_and_masks_sensitive_cells(tmp_pat
     assert len(parsed.tables[0].columns) == 2
     assert parsed.tables[0].rows[1].cells[0].text == "Ari"
     assert parsed.tables[0].rows[1].cells[1].text == "[REDACTED]"
-    assert trace_id in parsed.paragraphs[-1].text
+    assert all("ADCS TRACE ID" not in p.text for p in parsed.paragraphs)
 
 
 def test_docx_transform_preserves_run_format_and_cell_paragraphs(tmp_path):
@@ -394,7 +394,7 @@ def test_xlsx_transforms_preserve_workbook_and_mask_only_sensitive_columns(tmp_p
     assert masked["Employees"][2][2].value == "[REDACTED]"
     assert masked["Employees"][2][3].value == 4
     assert masked["Employees"][2][4].value == "Quarterly plan"
-    assert masked["Employees"][4][1].value == modified_trace
+    assert masked["Employees"][4][1].value is None
     assert masked["Lookup"][2][0].value == "A1"
 
     deceptive = load_workbook(decoy, data_only=False)
@@ -404,7 +404,7 @@ def test_xlsx_transforms_preserve_workbook_and_mask_only_sensitive_columns(tmp_p
     assert deceptive["Employees"][2][2].value != 72000
     assert deceptive["Employees"][2][3].value == 4
     assert deceptive["Employees"][2][4].value == "Quarterly plan"
-    assert deceptive["Employees"][4][1].value == decoy_trace
+    assert deceptive["Employees"][4][1].value is None
 
 
 def test_xlsm_is_rejected_instead_of_preserving_active_macros(tmp_path):

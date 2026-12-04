@@ -128,3 +128,30 @@ def test_sandbox_trap_auto_block_and_admin_unblock_lifecycle(admin_context):
     assert login_again.status_code == 200
     assert login_again.json()["status"] == "authenticated"
     assert user_client.get("/sandbox/status").json()["containment_state"] == "NORMAL"
+
+
+def test_admin_can_upload_new_protected_file(admin_context):
+    import base64
+
+    admin_client, _, _, admin_headers = admin_context
+    filename = f"uploaded_budget_{uuid.uuid4().hex[:6]}.txt"
+    raw_content = b"Budget: $420,000\nEmail: cfo@company.internal\n"
+    payload = {
+        "filename": filename,
+        "content_base64": base64.b64encode(raw_content).decode("ascii"),
+        "owner_department": "Finance",
+        "sensitivity": 0.90,
+        "file_type": "txt",
+        "access_scope": "ALL",
+    }
+
+    resp = admin_client.post("/files/upload", json=payload, headers=admin_headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["filename"] == filename
+    assert body["bytes"] == len(raw_content)
+
+    saved_path = Path(os.environ["ADCS_ORIGINALS_PATH"]) / filename
+    assert saved_path.exists()
+    assert saved_path.read_bytes() == raw_content
+    assert system_database.get_file_by_filename(filename) is not None

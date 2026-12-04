@@ -33,7 +33,8 @@ def test_generate_text_decoy(tmp_path):
         encoding="utf-8"
     )
 
-    assert "Trace ID:" in content
+    assert "Trace ID:" not in content
+    assert "ADCS SECURITY METADATA" not in content
 
     assert content != original_file.read_text(
         encoding="utf-8"
