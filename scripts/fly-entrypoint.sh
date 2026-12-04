@@ -14,6 +14,16 @@ if [ -d /app/demo-files ]; then
   done
 fi
 
+if [ "$(id -u)" = "0" ]; then
+  chown -R 10001:10001 /var/lib/adcs
+  exec python -c "import os, sys; os.setgid(10001); os.setuid(10001); os.execvp(sys.argv[1], sys.argv[1:])" \
+    uvicorn adcs.api.main:app \
+    --host 0.0.0.0 \
+    --port "${PORT:-8080}" \
+    --proxy-headers \
+    --forwarded-allow-ips='*'
+fi
+
 exec uvicorn adcs.api.main:app \
   --host 0.0.0.0 \
   --port "${PORT:-8080}" \
