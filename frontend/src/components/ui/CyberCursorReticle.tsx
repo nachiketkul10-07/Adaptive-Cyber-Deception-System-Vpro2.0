@@ -73,12 +73,14 @@ export function CyberCursorReticle() {
         <span className="absolute -top-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#19d3a2] shadow-[0_0_6px_#19d3a2]" />
       </div>
 
-      {/* Inner Watermelon Coral counter-rotating targeting arc */}
+      {/* Inner Watermelon Coral complete highlighted circle */}
       <div
-        className={`absolute inset-1.5 rounded-full border-2 border-transparent border-t-[#fb7185]/85 border-r-[#fb7185]/45 transition-transform duration-200 ${
-          locked ? "scale-90 border-t-[#f43f5e]" : "scale-100"
+        className={`absolute inset-1.5 rounded-full border-2 border-[#fb7185]/90 shadow-[0_0_10px_rgba(244,63,94,0.55),inset_0_0_6px_rgba(244,63,94,0.25)] transition-transform duration-200 ${
+          locked ? "scale-90 border-[#f43f5e] shadow-[0_0_14px_rgba(244,63,94,0.85)]" : "scale-100"
         } cyber-orbit-ccw`}
-      />
+      >
+        <span className="absolute -bottom-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#fb7185] shadow-[0_0_8px_#f43f5e]" />
+      </div>
     </div>
   );
 }
