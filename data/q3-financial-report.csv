@@ -1,0 +1,4 @@
+EmployeeID,FullName,Department,Salary,PerformanceRating,Email
+EMP-101,John Smith,Finance,85000,4.5,john.smith@company.internal
+EMP-102,Sarah Connor,Finance,92000,4.8,sarah.connor@company.internal
+EMP-103,Michael Brown,Executive,145000,4.2,michael.brown@company.internal

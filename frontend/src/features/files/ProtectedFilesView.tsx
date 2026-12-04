@@ -79,7 +79,7 @@ export function ProtectedFilesView() {
             <Sparkles size={15} /> Guided Demo
           </Button>
           <Button size="sm" onClick={() => setRegisterOpen(true)} className="gap-2 shadow-[var(--shadow-glow-primary)]">
-            <FilePlus2 size={15} /> Register New File
+            <FilePlus2 size={15} /> Upload New File
           </Button>
         </div>
       </div>

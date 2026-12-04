@@ -21,6 +21,48 @@ def test_trace_id_contains_128_random_bits(tmp_path):
     assert all(character in "0123456789ABCDEF" for character in trace_id[5:])
 
 
+@pytest.mark.parametrize("suffix", [".txt", ".csv", ".xlsx", ".docx", ".pdf"])
+def test_synthetic_decoy_is_stable_and_does_not_read_original_content(tmp_path, suffix):
+    source = tmp_path / f"private-record{suffix}"
+    source.write_bytes(b"SOURCE-ONLY-DO-NOT-DISCLOSE")
+    engine = DeceptionEngine(tmp_path / "generated")
+
+    first, first_trace = engine.generate_synthetic_decoy(source, "sandbox-user")
+    second, second_trace = engine.generate_synthetic_decoy(source, "sandbox-user")
+
+    def extract_text(path):
+        if suffix == ".txt":
+            return path.read_text(encoding="utf-8")
+        if suffix == ".csv":
+            return path.read_text(encoding="utf-8")
+        if suffix == ".xlsx":
+            workbook = load_workbook(path, read_only=True, data_only=True)
+            return "\n".join(
+                str(cell.value)
+                for row in workbook.active.iter_rows()
+                for cell in row
+                if cell.value is not None
+            )
+        if suffix == ".docx":
+            document = Document(path)
+            paragraphs = [paragraph.text for paragraph in document.paragraphs]
+            paragraphs.extend(
+                cell.text
+                for table in document.tables
+                for row in table.rows
+                for cell in row.cells
+            )
+            return "\n".join(paragraphs)
+        return "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
+
+    first_text = extract_text(first)
+    second_text = extract_text(second)
+    assert first.suffix == second.suffix == suffix
+    assert first_trace != second_trace
+    assert "SOURCE-ONLY-DO-NOT-DISCLOSE" not in first_text
+    assert first_text == second_text
+
+
 def test_trace_monitor_matches_current_and_legacy_trace_ids():
     trace_ids = {"ADCS-" + "A" * 32, "ADCS-" + "B" * 12}
 

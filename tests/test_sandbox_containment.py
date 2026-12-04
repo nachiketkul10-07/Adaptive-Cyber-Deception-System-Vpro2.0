@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from adcs.api import auth
+from adcs.api import auth, main as api_main
 from adcs.api.main import app, system_database, trust_engine
 from adcs.deception.sandbox_manager import SandboxManager
 
@@ -72,20 +72,20 @@ def test_sandbox_trap_auto_block_and_admin_unblock_lifecycle(admin_context):
         headers=user_headers,
     )
     assert resp1.status_code == 200
+    assert b"120,000" not in resp1.content
 
     # User should now be in SANDBOXED containment state
     status_resp = user_client.get("/sandbox/status")
     assert status_resp.status_code == 200
     assert status_resp.json()["containment_state"] == "SANDBOXED"
 
-    # 2. Listing /files while SANDBOXED must show controlled trap lures, not real files
+    # 2. Sandboxed users keep the same authorized file list; trap lures are not listed.
     files_resp = user_client.get("/files")
     assert files_resp.status_code == 200
     files_body = files_resp.json()
-    assert files_body["controlled_environment"] is True
-    lure_names = {f["filename"] for f in files_body["files"]}
-    assert "aws_prod_root_credentials.txt" in lure_names
-    assert filename not in lure_names
+    visible_names = {f["filename"] for f in files_body["files"]}
+    assert filename in visible_names
+    assert "aws_prod_root_credentials.txt" not in visible_names
 
     # 3. Accessing a trap lure inside the controlled environment must immediately BLOCK the user
     trap_resp = user_client.post(
@@ -128,3 +128,83 @@ def test_sandbox_trap_auto_block_and_admin_unblock_lifecycle(admin_context):
     assert login_again.status_code == 200
     assert login_again.json()["status"] == "authenticated"
     assert user_client.get("/sandbox/status").json()["containment_state"] == "NORMAL"
+
+
+def test_admin_can_restore_active_sandboxed_user(admin_context):
+    admin_client, _, _, admin_headers = admin_context
+    user_client, user_id, username, _, _ = _create_logged_in_user()
+    system_database.set_user_sandboxed(username)
+
+    response = admin_client.post(
+        f"/users/{user_id}/unblock",
+        json={"reason": "Verified legitimate access"},
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["message"] == "User restored from sandbox successfully"
+    restored = system_database.get_user_by_id(user_id)
+    assert restored["account_status"] == "ACTIVE"
+    assert restored["containment_state"] == "NORMAL"
+    assert user_client.get("/sandbox/status").status_code == 401
+
+
+def test_sandbox_serves_synthetic_content_until_high_risk_then_blocks(tmp_path, monkeypatch):
+    originals_dir = Path(os.environ["ADCS_ORIGINALS_PATH"])
+    filename = f"synthetic_record_{uuid.uuid4().hex[:6]}.txt"
+    source_marker = "SOURCE-ONLY-DO-NOT-DISCLOSE"
+    (originals_dir / filename).write_text(source_marker, encoding="utf-8")
+    system_database.add_file(
+        filename=filename,
+        owner_department="Operations",
+        sensitivity=0.2,
+        file_type="txt",
+        access_scope="ALL",
+    )
+    user_client, _, username, _, user_headers = _create_logged_in_user()
+
+    calls = 0
+
+    def policy_response(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        return {
+            "response_mode": "DECOY" if calls == 1 else "ORIGINAL",
+            "policy": "TEST_INITIAL_DECOY" if calls == 1 else "TEST_NORMAL",
+            "reason": "Exercise synthetic sandbox responses.",
+        }
+
+    monkeypatch.setattr(api_main.policy_engine, "evaluate", policy_response)
+    monkeypatch.setattr(api_main.risk_engine, "calculate_risk", lambda _features: 0.1)
+
+    initial = user_client.post(
+        "/files/access",
+        json={"filename": filename},
+        headers=user_headers,
+    )
+    assert initial.status_code == 200
+    assert source_marker.encode() not in initial.content
+    assert user_client.get("/sandbox/status").json()["containment_state"] == "SANDBOXED"
+
+    listed = user_client.get("/files")
+    assert listed.status_code == 200
+    assert filename in {item["filename"] for item in listed.json()["files"]}
+
+    contained = user_client.post(
+        "/files/access",
+        json={"filename": filename},
+        headers=user_headers,
+    )
+    assert contained.status_code == 200
+    assert contained.content == initial.content
+    assert source_marker.encode() not in contained.content
+    assert user_client.get("/sandbox/status").json()["containment_state"] == "SANDBOXED"
+
+    monkeypatch.setattr(api_main.risk_engine, "calculate_risk", lambda _features: 1.0)
+    high_risk = user_client.post(
+        "/files/access",
+        json={"filename": filename},
+        headers=user_headers,
+    )
+    assert high_risk.status_code == 403
+    assert user_client.get("/sandbox/status").status_code == 401

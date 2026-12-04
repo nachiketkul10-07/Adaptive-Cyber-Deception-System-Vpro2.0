@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, KeyRound, MapPin, Pencil, ShieldCheck, ShieldOff, UserPlus, UserRoundCheck, UserRoundX, Users as UsersIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 import { usersApi } from "@/api/endpoints";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
@@ -80,6 +81,7 @@ function UserActions({ user }: { user: SystemUser }) {
   const [editOpen, setEditOpen] = useState(false);
   const [unblockOpen, setUnblockOpen] = useState(false);
   const [unblockReason, setUnblockReason] = useState("Admin verified valid access");
+  const [unblockError, setUnblockError] = useState<string | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const action = useMutation({
@@ -91,10 +93,15 @@ function UserActions({ user }: { user: SystemUser }) {
     },
     onSuccess: async (result, kind) => {
       setTemporaryPassword(("temporary_password" in result ? result.temporary_password : null) ?? null);
-      if (kind === "unblock") setUnblockOpen(false);
+      if (kind === "unblock") {
+        setUnblockOpen(false);
+        setUnblockError(null);
+      }
       setNotice(
         kind === "unblock"
-          ? "User removed from block and restored to valid access."
+          ? user.account_status === "BLOCKED"
+            ? "User unblocked and restored to valid access."
+            : "User removed from the sandbox and restored to valid access."
           : kind === "toggle"
             ? "Account status updated."
             : kind === "mfa"
@@ -103,16 +110,23 @@ function UserActions({ user }: { user: SystemUser }) {
       );
       await queryClient.invalidateQueries({ queryKey: ["users"] });
     },
-    onError: (err) => setNotice(err instanceof ApiError ? err.message : "Administrative action failed."),
+    onError: (err, kind) => {
+      const message = err instanceof ApiError ? err.message : "Administrative action failed.";
+      if (kind === "unblock") setUnblockError(message);
+      else setNotice(message);
+    },
   });
+  const isBlocked = user.account_status === "BLOCKED";
+  const canRestore = isBlocked || user.containment_state === "SANDBOXED";
+  const restoreLabel = isBlocked ? "Unblock" : "Restore access";
 
   return <div className="flex min-w-56 flex-wrap items-center gap-1.5">
     <Button size="sm" variant="secondary" onClick={() => setEditOpen(true)} title="Edit user attributes">
       <Pencil size={13} /> Edit
     </Button>
-    {user.account_status === "BLOCKED" ? (
-      <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => setUnblockOpen(true)} title="Remove user from block and restore valid access">
-        <ShieldCheck size={13} /> Unblock
+    {canRestore ? (
+      <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => { setUnblockError(null); setUnblockOpen(true); }} title={isBlocked ? "Remove user from block and restore valid access" : "Remove user from sandbox and restore valid access"}>
+        <ShieldCheck size={13} /> {restoreLabel}
       </Button>
     ) : (
       <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate("toggle")} title={user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable account" : "Enable account"}>
@@ -131,29 +145,45 @@ function UserActions({ user }: { user: SystemUser }) {
     {editOpen && <EditUserDialog user={user} open onClose={() => setEditOpen(false)} />}
     <Modal
       open={unblockOpen}
-      onClose={() => setUnblockOpen(false)}
-      title={`Unblock ${user.username}`}
+      onClose={() => { setUnblockOpen(false); setUnblockError(null); }}
+      title={`${restoreLabel} ${user.username}`}
       footer={
         <>
-          <Button size="sm" variant="secondary" onClick={() => setUnblockOpen(false)}>Cancel</Button>
+          <Button size="sm" variant="secondary" onClick={() => { setUnblockOpen(false); setUnblockError(null); }}>Cancel</Button>
           <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => action.mutate("unblock")}>
-            {action.isPending ? "Unblocking…" : "Confirm Unblock"}
+            {action.isPending ? "Restoring…" : `Confirm ${restoreLabel}`}
           </Button>
         </>
       }
     >
       <div className="space-y-3 text-sm">
+        <p className="text-xs text-[color:var(--color-text-muted)]">
+          This action requires recent admin re-authentication and revokes the user’s active sessions.
+          {" "}
+          <Link to="/step-up" className="font-semibold underline">Re-authenticate</Link>
+        </p>
+        {unblockError && (
+          <p role="alert" className="rounded border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">
+            {unblockError}
+            {unblockError.toLowerCase().includes("step-up") && (
+              <>
+                {" "}
+                <Link to="/step-up" className="font-semibold underline">Re-authenticate and retry</Link>
+              </>
+            )}
+          </p>
+        )}
         {user.blocked_reason && (
           <p className="rounded border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">
             <strong>Block Reason:</strong> {user.blocked_reason}
           </p>
         )}
-        <FormField label="Verification / Unblock Justification" htmlFor={`unblock-reason-${user.id}`}>
+        <FormField label="Verification / Restoration Justification" htmlFor={`unblock-reason-${user.id}`}>
           <Input
             id={`unblock-reason-${user.id}`}
             value={unblockReason}
             onChange={(e) => setUnblockReason(e.target.value)}
-            placeholder="Reason for removing user from block"
+            placeholder="Reason for restoring valid access"
           />
         </FormField>
       </div>

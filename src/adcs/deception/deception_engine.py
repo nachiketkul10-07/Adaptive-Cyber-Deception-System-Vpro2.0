@@ -185,6 +185,168 @@ class DeceptionEngine:
         return output_path, trace_id
 
 
+    def generate_synthetic_decoy(self, original_file, username):
+        original_path = Path(original_file)
+        trace_id = self.create_trace_id()
+        output_path = self.create_output_path(original_path, "DECOY", trace_id)
+        seed_text = f"{username.casefold()}\0{original_path.name.casefold()}"
+        seed = int.from_bytes(hashlib.sha256(seed_text.encode("utf-8")).digest(), "big")
+        rng = random.Random(seed)
+
+        try:
+            records = self._create_synthetic_records(rng)
+            suffix = original_path.suffix.lower()
+            if suffix == ".txt":
+                self._write_synthetic_text(output_path, records)
+            elif suffix == ".csv":
+                self._write_synthetic_csv(output_path, records)
+            elif suffix == ".xlsx":
+                self._write_synthetic_xlsx(output_path, records)
+            elif suffix == ".docx":
+                self._write_synthetic_docx(output_path, records)
+            elif suffix == ".pdf":
+                self._write_synthetic_pdf(output_path, records)
+            else:
+                raise ValueError(f"No synthetic decoy format is registered for {suffix}.")
+        except BaseException:
+            try:
+                output_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+        return output_path, trace_id
+
+    @staticmethod
+    def _create_synthetic_records(rng):
+        first_names = ("Alex", "Jordan", "Morgan", "Taylor", "Riley", "Casey")
+        last_names = ("Carter", "Nguyen", "Patel", "Reed", "Brooks", "Kim")
+        departments = ("Operations", "Finance", "Research", "People")
+        statuses = ("Active", "Pending review", "Completed")
+        return [
+            {
+                "record_id": f"R-{rng.randrange(100000, 999999)}",
+                "name": f"{rng.choice(first_names)} {rng.choice(last_names)}",
+                "department": rng.choice(departments),
+                "status": rng.choice(statuses),
+                "amount": rng.randrange(42000, 185001),
+            }
+            for _ in range(5)
+        ]
+
+    @staticmethod
+    def _write_synthetic_text(output_path, records):
+        lines = [
+            "Operations Review Summary",
+            "",
+            "The following records are pending routine review.",
+            "",
+        ]
+        for record in records:
+            lines.extend((
+                f"Reference: {record['record_id']}",
+                f"Name: {record['name']}",
+                f"Department: {record['department']}",
+                f"Status: {record['status']}",
+                f"Amount: {record['amount']}",
+                "",
+            ))
+        output_path.write_text("\n".join(lines), encoding="utf-8")
+
+    @staticmethod
+    def _write_synthetic_csv(output_path, records):
+        with output_path.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(
+                stream,
+                fieldnames=("RecordID", "Name", "Department", "Status", "Amount"),
+            )
+            writer.writeheader()
+            for record in records:
+                writer.writerow({
+                    "RecordID": record["record_id"],
+                    "Name": record["name"],
+                    "Department": record["department"],
+                    "Status": record["status"],
+                    "Amount": record["amount"],
+                })
+
+    @staticmethod
+    def _write_synthetic_xlsx(output_path, records):
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "Review"
+        worksheet.append(("RecordID", "Name", "Department", "Status", "Amount"))
+        for record in records:
+            worksheet.append((
+                record["record_id"],
+                record["name"],
+                record["department"],
+                record["status"],
+                record["amount"],
+            ))
+        workbook.properties.creator = "Operations"
+        workbook.properties.lastModifiedBy = "Operations"
+        workbook.save(output_path)
+
+    @staticmethod
+    def _write_synthetic_docx(output_path, records):
+        from docx import Document
+
+        document = Document()
+        document.add_heading("Operations Review Summary", level=1)
+        document.add_paragraph("The following records are pending routine review.")
+        table = document.add_table(rows=1, cols=5)
+        table.style = "Table Grid"
+        for cell, label in zip(
+            table.rows[0].cells,
+            ("Reference", "Name", "Department", "Status", "Amount"),
+        ):
+            cell.text = label
+        for record in records:
+            cells = table.add_row().cells
+            for cell, value in zip(
+                cells,
+                (
+                    record["record_id"],
+                    record["name"],
+                    record["department"],
+                    record["status"],
+                    str(record["amount"]),
+                ),
+            ):
+                cell.text = value
+        document.core_properties.author = "Operations"
+        document.save(output_path)
+
+    @staticmethod
+    def _write_synthetic_pdf(output_path, records):
+        from reportlab.lib.pagesizes import letter
+        from reportlab.pdfgen import canvas
+
+        page = canvas.Canvas(str(output_path), pagesize=letter)
+        page.setTitle("Operations Review Summary")
+        page.setAuthor("Operations")
+        width, height = letter
+        y = height - 54
+        page.setFont("Helvetica-Bold", 16)
+        page.drawString(48, y, "Operations Review Summary")
+        y -= 28
+        page.setFont("Helvetica", 10)
+        page.drawString(48, y, "The following records are pending routine review.")
+        y -= 28
+        for record in records:
+            page.drawString(
+                48,
+                y,
+                f"{record['record_id']} | {record['name']} | {record['department']} | "
+                f"{record['status']} | {record['amount']}",
+            )
+            y -= 20
+        page.save()
+
+
     # ========================================================
     # TEXT - MODIFIED
     # ========================================================

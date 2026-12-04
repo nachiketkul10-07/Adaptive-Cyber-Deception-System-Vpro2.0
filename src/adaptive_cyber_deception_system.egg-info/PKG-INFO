@@ -10,10 +10,12 @@ Requires-Dist: scikit-learn>=1.5
 Requires-Dist: openpyxl>=3.1
 Requires-Dist: python-docx>=1.1
 Requires-Dist: pypdf>=5.0
+Requires-Dist: PyMuPDF>=1.24
 Requires-Dist: reportlab>=4.2
 Requires-Dist: bcrypt>=4.2
 Requires-Dist: cryptography>=44.0
 Requires-Dist: pyotp>=2.9
+Requires-Dist: python-multipart>=0.0.20
 Requires-Dist: tzdata>=2024.1
 Provides-Extra: dev
 Requires-Dist: pytest>=8.0; extra == "dev"

@@ -182,6 +182,128 @@ def test_admin_cannot_persist_empty_access_scopes_or_invalid_resource_status(adm
         assert status_update.status_code == 422
 
 
+def test_admin_uploads_and_registers_protected_file(admin_context):
+    client, _, _, headers = admin_context
+    response = client.post(
+        "/files/upload",
+        data={
+            "owner_department": "Finance",
+            "sensitivity": "0.7",
+            "access_scope": "ALL",
+        },
+        files={"file": ("uploaded-report.txt", b"Synthetic report.\n", "text/plain")},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["filename"] == "uploaded-report.txt"
+    assert response.json()["resource_id"].startswith("ADCS-F-")
+    assert (Path(os.environ["ADCS_ORIGINALS_PATH"]) / "uploaded-report.txt").read_bytes() == b"Synthetic report.\n"
+    registered = api_main.system_database.get_file_by_filename("uploaded-report.txt")
+    assert registered["owner_department"] == "Finance"
+    assert registered["file_type"] == "TXT"
+    assert registered["sensitivity"] == 0.7
+
+
+def test_user_can_request_file_uploaded_by_admin(admin_context, user_context):
+    admin, _, _, admin_headers = admin_context
+    user, _, _ = user_context
+    uploaded = admin.post(
+        "/files/upload",
+        data={"owner_department": "IT", "sensitivity": "0.2", "access_scope": "ALL"},
+        files={"file": ("shared-demo.txt", b"Safe shared sample.\n", "text/plain")},
+        headers=admin_headers,
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    assert "shared-demo.txt" in {item["filename"] for item in user.get("/files").json()["files"]}
+
+    csrf = user.get("/auth/csrf").json()["csrf_token"]
+    response = user.post(
+        "/files/access",
+        json={"filename": "shared-demo.txt"},
+        headers={"X-ADCS-CSRF": csrf},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.content
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_status"),
+    [
+        ("../outside.txt", 422),
+        ("unsupported.exe", 422),
+    ],
+)
+def test_upload_rejects_unsafe_filename_and_unsupported_type(admin_context, filename, expected_status):
+    client, _, _, headers = admin_context
+    response = client.post(
+        "/files/upload",
+        data={"owner_department": "IT", "sensitivity": "0.2", "access_scope": "ALL"},
+        files={"file": (filename, b"synthetic content", "text/plain")},
+        headers=headers,
+    )
+
+    assert response.status_code == expected_status
+    assert api_main.system_database.get_file_by_filename(Path(filename).name) is None
+
+
+def test_upload_enforces_size_limit_and_preserves_existing_file(admin_context, monkeypatch):
+    client, _, _, headers = admin_context
+    monkeypatch.setattr(api_main, "MAX_FILE_UPLOAD_BYTES", 4)
+    oversized = client.post(
+        "/files/upload",
+        data={"owner_department": "IT", "sensitivity": "0.2", "access_scope": "ALL"},
+        files={"file": ("oversized.txt", b"12345", "text/plain")},
+        headers=headers,
+    )
+    assert oversized.status_code == 413
+    assert not (Path(os.environ["ADCS_ORIGINALS_PATH"]) / "oversized.txt").exists()
+
+    existing_path = Path(os.environ["ADCS_ORIGINALS_PATH"]) / "existing-upload.txt"
+    existing_path.write_bytes(b"keep this file")
+    duplicate = client.post(
+        "/files/upload",
+        data={"owner_department": "IT", "sensitivity": "0.2", "access_scope": "ALL"},
+        files={"file": ("existing-upload.txt", b"data", "text/plain")},
+        headers=headers,
+    )
+    assert duplicate.status_code == 409
+    assert existing_path.read_bytes() == b"keep this file"
+
+
+def test_upload_removes_file_if_resource_registration_fails(admin_context, monkeypatch):
+    client, _, _, headers = admin_context
+
+    def reject_registration(*args, **kwargs):
+        raise sqlite3.IntegrityError("injected registration failure")
+
+    monkeypatch.setattr(api_main.system_database, "add_file", reject_registration)
+    response = client.post(
+        "/files/upload",
+        data={"owner_department": "IT", "sensitivity": "0.2", "access_scope": "ALL"},
+        files={"file": ("unregistered.txt", b"synthetic content", "text/plain")},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert not (Path(os.environ["ADCS_ORIGINALS_PATH"]) / "unregistered.txt").exists()
+
+
+def test_file_upload_requires_admin_step_up(user_context):
+    client, _, _ = user_context
+    csrf = client.get("/auth/csrf").json()["csrf_token"]
+    response = client.post(
+        "/files/upload",
+        data={"owner_department": "IT", "sensitivity": "0.2", "access_scope": "ALL"},
+        files={"file": ("unauthorized.txt", b"synthetic content", "text/plain")},
+        headers={"X-ADCS-CSRF": csrf},
+    )
+
+    assert response.status_code == 403
+    assert not (Path(os.environ["ADCS_ORIGINALS_PATH"]) / "unauthorized.txt").exists()
+
+
 def test_user_management_lifecycle_uses_generated_temporary_credential(admin_context):
     client, _, _, headers = admin_context
     create = client.post(
@@ -755,6 +877,7 @@ def test_medium_risk_randomized_policy_controls_real_api_response(analyst_file_c
     monkeypatch.setattr(api_main.feature_engine, "calculate_features", lambda *args, **kwargs: features)
     monkeypatch.setattr(api_main.risk_engine, "calculate_risk", lambda _: 0.55)
     monkeypatch.setattr(api_main.trust_engine, "apply_trust", lambda risk, trust: risk)
+    monkeypatch.setattr(api_main.system_database, "set_user_sandboxed", lambda *_args, **_kwargs: None)
     api_main.policy_engine.random_draw = lambda: 0.05
 
     decoy = client.post("/files/access", json={"filename": filename}, headers=headers)
