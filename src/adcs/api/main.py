@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from adcs.interceptor.file_interceptor import FileInterceptor
@@ -1832,3 +1833,44 @@ def get_stats(current_user: dict = Depends(require_analyst)):
             "manual_suspicious": suspicious_feedback_count
         }
     }
+
+
+# ============================================================
+# /api PREFIX NORMALIZATION & OPTIONAL SPA HOSTING (FLY.IO)
+# ============================================================
+
+@app.middleware("http")
+async def strip_api_prefix_middleware(request: Request, call_next):
+    path = request.scope.get("path", "")
+    if path == "/api":
+        request.scope["path"] = "/"
+    elif path.startswith("/api/"):
+        request.scope["path"] = path[4:]
+    return await call_next(request)
+
+
+if os.environ.get("ADCS_SERVE_FRONTEND", "").strip().lower() == "true":
+    _frontend_dist = Path(
+        os.environ.get(
+            "ADCS_FRONTEND_DIST",
+            str(Path(__file__).resolve().parents[3] / "frontend" / "dist"),
+        )
+    ).resolve()
+    if (_frontend_dist / "index.html").is_file():
+        if (_frontend_dist / "assets").is_dir():
+            app.mount(
+                "/assets",
+                StaticFiles(directory=str(_frontend_dist / "assets")),
+                name="frontend-assets",
+            )
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa_fallback(full_path: str):
+            candidate = (_frontend_dist / full_path).resolve()
+            if (
+                full_path
+                and _frontend_dist in candidate.parents
+                and candidate.is_file()
+            ):
+                return FileResponse(candidate)
+            return FileResponse(_frontend_dist / "index.html")
