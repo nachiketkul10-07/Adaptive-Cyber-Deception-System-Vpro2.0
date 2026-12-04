@@ -56,8 +56,8 @@ const SIMULATION_STAGES: SimulationStage[] = [
   },
   {
     id: 2,
-    title: "2. Moderate Anomaly (MODIFIED · No Watermark)",
-    subtitle: "Off-hours access to sensitive resource triggers inline redaction",
+    title: "2. Moderate Anomaly (MODIFIED · Realistic Perturbation)",
+    subtitle: "Off-hours access subtly alters sensitive values with zero watermarks or [REDACTED] tags",
     actor: "bob.hr · Human Resources",
     context: "Device: Corp-Laptop-04 · Location: Corporate-HQ · 11:42 PM",
     riskScore: 0.54,
@@ -68,10 +68,10 @@ const SIMULATION_STAGES: SimulationStage[] = [
     policy: "SENSITIVE_FIRST_ACCESS",
     filePreviewTitle: "q3-financial-report.csv (Modified)",
     originalSnippet: "EMP-102,Sarah Connor,Finance,$92,000,sarah.connor@company.internal",
-    deliveredSnippet: "EMP-102,Sarah Connor,Finance,[REDACTED],[REDACTED]",
+    deliveredSnippet: "EMP-102,Sarah Connor,Finance,$81,400,m.vance48@company.internal",
     telemetryLog: [
       "RISK_ENGINE: Off-hours deviation detected -> Effective Risk=0.54 (MEDIUM)",
-      "DECEPTION_ENGINE: Masked sensitive fields in-place with ZERO visible watermark",
+      "DECEPTION_ENGINE: Switched salary ($92,000 -> $81,400) & email in-place (no [REDACTED], no watermark)",
       "TRUST_ENGINE: Decayed bob.hr trust from 0.78 -> 0.68",
     ],
   },

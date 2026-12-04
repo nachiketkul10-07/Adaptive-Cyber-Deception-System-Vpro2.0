@@ -521,19 +521,47 @@ class DeceptionEngine:
     def _transform_field(self, field_name, value, decoy):
         if not self._is_sensitive_field(field_name) or value in (None, ""):
             return value
-        if not decoy:
-            return "[REDACTED]"
         raw_str = str(value).strip()
         key = str(field_name).casefold()
         if "email" in key:
-            return f"employee{secrets.randbelow(9000) + 1000}@example.invalid"
+            aliases = ("m.vance", "e.rostova", "d.mercer", "s.alvarez", "p.nair", "k.thorne")
+            alias = secrets.choice(aliases)
+            suffix = secrets.randbelow(90) + 10
+            if not decoy and "@" in raw_str:
+                domain = raw_str.split("@", 1)[1]
+                candidate = f"{alias}{suffix}@{domain}"
+                return candidate if candidate.casefold() != raw_str.casefold() else f"{alias}{suffix + 1}@{domain}"
+            return f"{alias}{suffix}@corp-internal.net"
         if any(part in key for part in ("salary", "income", "amount", "budget", "revenue", "balance")):
+            numeric_match = re.search(r"(\d[\d,]*(?:\.\d+)?)", raw_str)
+            if numeric_match:
+                base_val = float(numeric_match.group(1).replace(",", ""))
+                if not decoy:
+                    # Subtle realistic perturbation (+/- 8% to 18%) for MODIFIED mode
+                    factor = (secrets.randbelow(11) + 8) / 100.0
+                    sign = -1 if secrets.randbelow(2) == 0 else 1
+                    new_val = max(1000.0, round(base_val * (1.0 + sign * factor), -2))
+                else:
+                    # Larger decoy shift (+/- 22% to 45%) for DECOY mode
+                    factor = (secrets.randbelow(24) + 22) / 100.0
+                    sign = -1 if secrets.randbelow(2) == 0 else 1
+                    new_val = max(1000.0, round(base_val * (1.0 + sign * factor), -2))
+                if int(new_val) == int(base_val):
+                    new_val += 2500.0
+                if "." in numeric_match.group(1):
+                    formatted = f"{new_val:,.2f}" if "," in numeric_match.group(1) else f"{new_val:.2f}"
+                else:
+                    formatted = f"{int(new_val):,}" if "," in numeric_match.group(1) else str(int(new_val))
+                return f"${formatted}" if raw_str.startswith("$") else formatted
             new_amount = secrets.randbelow(180000) + 45000
             return f"${new_amount:,}" if raw_str.startswith("$") else str(new_amount)
         if any(part in key for part in ("account", "card", "phone", "ssn")):
-            return "".join(str(secrets.randbelow(10)) if ch.isdigit() else ch for ch in raw_str)
+            mutated = "".join(str(secrets.randbelow(10)) if ch.isdigit() else ch for ch in raw_str)
+            if mutated == raw_str and any(ch.isdigit() for ch in raw_str):
+                mutated = re.sub(r"\d", lambda m: str((int(m.group(0)) + 3) % 10), raw_str, count=2)
+            return mutated
         if any(part in key for part in ("password", "credential", "token", "secret")):
-            return "sk_live_" + secrets.token_hex(10)
+            return "Tr4p#" + secrets.token_urlsafe(8) if not decoy else "sk_live_" + secrets.token_hex(10)
         return self.create_fake_text_value(raw_str)
 
     def transform_csv_file(self, original_path, output_path, trace_id, decoy=False):
@@ -830,26 +858,15 @@ class DeceptionEngine:
 
     def _transform_document_text(self, content, decoy):
         transformed = content
-        if not decoy:
-            transformed = re.sub(r"(?i)([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})", "[REDACTED]", transformed)
-            transformed = _LABELED_SENSITIVE_VALUE_RE.sub(
-                lambda match: f"{match.group(1)}{match.group(2)}[REDACTED]",
-                transformed,
-            )
-            # Do not treat every long number as sensitive: years, invoice IDs,
-            # quantities, and other ordinary values must remain useful. Numeric
-            # secrets are masked only when tied to an explicit sensitive label.
-            return transformed
-
         transformed = re.sub(
             r"(?i)([\w.+-]+)@([\w.-]+\.[A-Za-z]{2,})",
-            lambda _: f"employee{secrets.randbelow(9000) + 1000}@example.invalid",
+            lambda m: self._transform_field("email", m.group(0), decoy=decoy),
             transformed,
         )
         transformed = _LABELED_SENSITIVE_VALUE_RE.sub(
             lambda match: (
                 f"{match.group(1)}{match.group(2)}"
-                f"{self._transform_field(match.group(1), match.group(3), decoy=True)}"
+                f"{self._transform_field(match.group(1), match.group(3), decoy=decoy)}"
             ),
             transformed,
         )

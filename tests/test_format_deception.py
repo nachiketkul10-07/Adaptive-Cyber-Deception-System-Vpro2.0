@@ -51,8 +51,10 @@ def test_csv_transforms_preserve_columns_rows_and_add_distinct_trace(tmp_path):
         decoy_rows = list(csv.DictReader(stream))
     assert len(modified_rows) == len(decoy_rows) == 1
     assert modified_rows[0]["name"] == "Ari"
-    assert modified_rows[0]["email"] == modified_rows[0]["salary"] == "[REDACTED]"
-    assert decoy_rows[0]["email"].endswith("@example.invalid")
+    assert modified_rows[0]["email"] != "ari@example.com"
+    assert modified_rows[0]["salary"] != "72000"
+    assert "[REDACTED]" not in (modified_rows[0]["email"], modified_rows[0]["salary"])
+    assert decoy_rows[0]["email"].endswith("@corp-internal.net")
     assert decoy_rows[0]["salary"] != "72000"
     assert "ADCS_TRACE_ID" not in modified_rows[0]
     assert "ADCS_TRACE_ID" not in decoy_rows[0]
@@ -75,7 +77,7 @@ def test_docx_transform_preserves_table_schema_and_masks_sensitive_cells(tmp_pat
     assert len(parsed.tables) == 1
     assert len(parsed.tables[0].columns) == 2
     assert parsed.tables[0].rows[1].cells[0].text == "Ari"
-    assert parsed.tables[0].rows[1].cells[1].text == "[REDACTED]"
+    assert parsed.tables[0].rows[1].cells[1].text not in ("72000", "[REDACTED]")
     assert all("ADCS TRACE ID" not in p.text for p in parsed.paragraphs)
 
 
@@ -104,14 +106,18 @@ def test_docx_transform_preserves_run_format_and_cell_paragraphs(tmp_path):
     parsed = Document(modified)
 
     transformed = parsed.paragraphs[0]
-    assert transformed.text == "Salary: [REDACTED]"
+    assert transformed.text.startswith("Salary: ")
+    assert "72000" not in transformed.text
+    assert "[REDACTED]" not in transformed.text
     assert transformed.alignment == 2
-    assert next(run for run in transformed.runs if "[REDACTED]" in run.text).bold is True
+    assert any(run.bold for run in transformed.runs)
     preserved_notes = parsed.tables[0].rows[1].cells[1]
     assert len(preserved_notes.paragraphs) == 2
     assert preserved_notes.paragraphs[0].text == "General note"
-    assert preserved_notes.paragraphs[1].text == "Email: [REDACTED]"
-    assert next(run for run in preserved_notes.paragraphs[1].runs if "[REDACTED]" in run.text).italic is True
+    assert preserved_notes.paragraphs[1].text.startswith("Email: ")
+    assert "ari@example.com" not in preserved_notes.paragraphs[1].text
+    assert "[REDACTED]" not in preserved_notes.paragraphs[1].text
+    assert any(run.italic for run in preserved_notes.paragraphs[1].runs)
 
 
 @pytest.mark.parametrize("mode", ["MODIFIED", "DECOY"])
@@ -130,17 +136,18 @@ def test_docx_transform_recurses_into_nested_tables(tmp_path, mode):
     engine = DeceptionEngine(tmp_path / "generated")
     if mode == "MODIFIED":
         transformed, _ = engine.generate_modified_file(source)
-        expected_email = "[REDACTED]"
+        expected_domain = "@example.com"
     else:
         transformed, _ = engine.generate_decoy(source)
-        expected_email = "example.invalid"
+        expected_domain = "@corp-internal.net"
 
     parsed = Document(transformed)
     parsed_nested = parsed.tables[0].rows[1].cells[0].tables[0]
     assert len(parsed_nested.rows) == 2
     assert len(parsed_nested.columns) == 2
     assert parsed_nested.rows[1].cells[0].text == "Ari"
-    assert expected_email in parsed_nested.rows[1].cells[1].text
+    assert expected_domain in parsed_nested.rows[1].cells[1].text
+    assert "ari@example.com" not in parsed_nested.rows[1].cells[1].text
 
 
 @pytest.mark.parametrize("mode", ["MODIFIED", "DECOY"])
@@ -182,10 +189,11 @@ def test_docx_transform_processes_distinct_header_and_footer_stories(tmp_path, m
     output_text = ["\n".join(paragraph.text for paragraph in story.paragraphs) for story in parsed_stories]
     assert len(output_text) == 6
     assert all(text.strip() for text in output_text)
+    assert all("[REDACTED]" not in text for text in output_text)
     if mode == "MODIFIED":
-        assert all("[REDACTED]" in text for text in output_text)
+        assert "@example.com" in output_text[1]
     else:
-        assert "example.invalid" in output_text[1]
+        assert "@corp-internal.net" in output_text[1]
     for original in ("90000", "first@example.com", "12345678", "abc123", "555-123-4567", "123-45-6789"):
         assert all(original not in text for text in output_text)
     assert parsed.paragraphs[0].text == "Body remains useful."
@@ -342,9 +350,10 @@ def test_text_transform_preserves_unlabelled_numbers_and_masks_labeled_secrets(t
     assert "2026" in modified_text
     assert "INV-20261020" in modified_text
     assert "12000" in modified_text
-    assert "Account: [REDACTED]" in modified_text
-    assert "Salary: [REDACTED]" in modified_text
+    assert "Account: 12345678" not in modified_text
+    assert "Salary: 72000" not in modified_text
     assert "$72,000.50" not in modified_text
+    assert "[REDACTED]" not in modified_text
     assert "ari@example.com" not in modified_text
 
     decoy, _ = engine.generate_decoy(source)
@@ -362,7 +371,10 @@ def test_text_transform_preserves_unlabelled_numbers_and_masks_labeled_secrets(t
         "salary=$72,000.50; unrelated=2026",
         decoy=False,
     )
-    assert pdf_substitutions == [("$72,000.50", "[REDACTED]")]
+    assert len(pdf_substitutions) == 1
+    assert pdf_substitutions[0][0] == "$72,000.50"
+    assert pdf_substitutions[0][1].startswith("$")
+    assert pdf_substitutions[0][1] not in ("$72,000.50", "[REDACTED]")
 
 
 def test_xlsx_transforms_preserve_workbook_and_mask_only_sensitive_columns(tmp_path):
@@ -390,8 +402,9 @@ def test_xlsx_transforms_preserve_workbook_and_mask_only_sensitive_columns(tmp_p
     assert masked.sheetnames == ["Employees", "Lookup"]
     assert [cell.value for cell in masked["Employees"][1]] == ["name", "email", "salary", "headcount", "notes"]
     assert masked["Employees"][2][0].value == "Ari"
-    assert masked["Employees"][2][1].value == "[REDACTED]"
-    assert masked["Employees"][2][2].value == "[REDACTED]"
+    assert masked["Employees"][2][1].value not in ("ari@example.com", "[REDACTED]")
+    assert "@example.com" in masked["Employees"][2][1].value
+    assert masked["Employees"][2][2].value not in (72000, "72000", "[REDACTED]")
     assert masked["Employees"][2][3].value == 4
     assert masked["Employees"][2][4].value == "Quarterly plan"
     assert masked["Employees"][4][1].value is None
@@ -400,7 +413,7 @@ def test_xlsx_transforms_preserve_workbook_and_mask_only_sensitive_columns(tmp_p
     deceptive = load_workbook(decoy, data_only=False)
     assert deceptive.sheetnames == ["Employees", "Lookup"]
     assert deceptive["Employees"][2][0].value == "Ari"
-    assert deceptive["Employees"][2][1].value.endswith("@example.invalid")
+    assert deceptive["Employees"][2][1].value.endswith("@corp-internal.net")
     assert deceptive["Employees"][2][2].value != 72000
     assert deceptive["Employees"][2][3].value == 4
     assert deceptive["Employees"][2][4].value == "Quarterly plan"
