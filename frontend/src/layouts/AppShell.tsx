@@ -1,8 +1,9 @@
-import { useState, type MouseEvent } from "react";
+import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/app/AuthContext";
 import { Sidebar } from "@/layouts/Sidebar";
 import { Topbar } from "@/layouts/Topbar";
+import { CyberCursorReticle } from "@/components/ui/CyberCursorReticle";
 
 export function AppShell() {
   const { session } = useAuth();
@@ -12,13 +13,9 @@ export function AppShell() {
   if (session.status !== "authenticated") return null;
   const { user } = session;
 
-  function handleMouseMove(e: MouseEvent<HTMLDivElement>) {
-    e.currentTarget.style.setProperty("--gx", `${e.clientX}px`);
-    e.currentTarget.style.setProperty("--gy", `${e.clientY}px`);
-  }
-
   return (
-    <div onMouseMove={handleMouseMove} className="cyber-grid-stage flex min-h-svh bg-[color:var(--color-bg-base)]">
+    <div className="flex min-h-svh bg-[color:var(--color-bg-base)]">
+      <CyberCursorReticle />
       <Sidebar role={user.role} mobileOpen={mobileNavOpen} onCloseMobile={() => setMobileNavOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar user={user} onOpenMobileNav={() => setMobileNavOpen(true)} />
