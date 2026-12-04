@@ -2,10 +2,11 @@ import uuid
 import secrets
 import sqlite3
 import os
+import logging
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import FastAPI, HTTPException, Depends, File, Form, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -99,6 +100,10 @@ class FileRegistrationRequest(BaseModel):
     file_type: str
     access_scope: str = "ALL"
     status: str = "ENABLED"
+
+
+MAX_FILE_UPLOAD_BYTES = 25 * 1024 * 1024
+ALLOWED_FILE_UPLOAD_EXTENSIONS = {".txt", ".csv", ".docx", ".xlsx", ".pdf"}
 
 
 class FileUpdateSchema(BaseModel):
@@ -600,12 +605,17 @@ def access_file(
         elif response_mode == "MODIFIED" and risk_level == "LOW":
             risk_level = "MEDIUM"
 
-        # If the user is already inside the controlled environment and continues
-        # with elevated risk or non-original access, immediately block the account.
-        if is_sandboxed and (response_mode in ("DECOY", "MODIFIED") or risk_level in ("MEDIUM", "HIGH") or effective_risk >= 0.45):
+        high_confidence_policies = {
+            "SENSITIVE_NEW_DEVICE_ANOMALY",
+            "SENSITIVE_HIGH_ANOMALY",
+        }
+        if is_sandboxed and (
+            effective_risk >= thresholds["risk_threshold_high"]
+            or policy_name in high_confidence_policies
+        ):
             _trigger_sandbox_block(
                 username=request.username,
-                reason=f"Continued suspicious access to '{request.filename}' while in controlled environment (risk={effective_risk:.2f}, mode={response_mode}).",
+                reason=f"High-confidence suspicious access to '{request.filename}' while sandboxed (risk={effective_risk:.2f}, policy={policy_name}).",
                 target_resource=request.filename,
                 source_ip=client_ip,
             )
@@ -614,21 +624,10 @@ def access_file(
                 detail="Suspicious activity detected in controlled environment. Account has been blocked pending administrator review.",
             )
 
-        # Even on low-risk requests while sandboxed, never serve original files;
-        # force DECOY containment and log monitored sandbox access.
-        if is_sandboxed and response_mode == "ORIGINAL":
+        if is_sandboxed:
             response_mode = "DECOY"
             policy_name = "CONTROLLED_SANDBOX_CONTAINMENT"
-            policy_reason = "User is isolated inside the controlled deception environment."
-            system_database.record_sandbox_activity(
-                username=request.username,
-                event_type="SANDBOX_MONITORED_ACCESS",
-                target_resource=request.filename,
-                detail=f"Monitored access inside controlled environment (risk={effective_risk:.2f}).",
-                suspicious=False,
-                severity="MEDIUM",
-                source_ip=client_ip,
-            )
+            policy_reason = "Served a stable synthetic response to a sandboxed account."
 
 
         # ----------------------------------------------------
@@ -683,7 +682,10 @@ def access_file(
         elif response_mode == "DECOY":
 
             try:
-                decoy_path, trace_id = deception_engine.generate_decoy(file_path)
+                decoy_path, trace_id = deception_engine.generate_synthetic_decoy(
+                    file_path,
+                    request.username,
+                )
             except ValueError:
                 audit(request.username, "CONTENT_TRANSFORM_FAILED", request.filename, "No safe decoy response could be generated.", "FAILED")
                 raise HTTPException(status_code=503, detail="A safe decoy response is unavailable for this file type.")
@@ -786,6 +788,17 @@ def access_file(
                     detail=f"Transitioned to controlled deception environment (risk={effective_risk:.2f}, trace={trace_id}).",
                     suspicious=False,
                     severity="HIGH",
+                    source_ip=client_ip,
+                    connection=connection,
+                )
+            elif is_sandboxed:
+                system_database.record_sandbox_activity(
+                    username=request.username,
+                    event_type="SANDBOX_MONITORED_ACCESS",
+                    target_resource=request.filename,
+                    detail=f"Served a synthetic response (risk={effective_risk:.2f}, trace={trace_id}).",
+                    suspicious=False,
+                    severity="MEDIUM",
                     source_ip=client_ip,
                     connection=connection,
                 )
@@ -1093,14 +1106,25 @@ def unblock_user_route(
         raise HTTPException(status_code=404, detail="User not found")
 
     reason = (data.reason.strip() if data and data.reason else "") or "Admin verified valid access"
+    was_blocked = target_user.get("account_status") == "BLOCKED"
+    was_sandboxed = target_user.get("containment_state") == "SANDBOXED"
+    if not was_blocked and not was_sandboxed:
+        raise HTTPException(status_code=409, detail="User is not blocked or sandboxed.")
+    audit_action = "USER_UNBLOCKED" if was_blocked else "USER_SANDBOX_CLEARED"
+    activity_type = "ADMIN_UNBLOCKED" if was_blocked else "ADMIN_SANDBOX_CLEARED"
+    action_detail = (
+        f"Removed {target_user['username']} from the account block"
+        if was_blocked
+        else f"Removed {target_user['username']} from sandbox containment"
+    )
 
     def unblock_user_and_audit(connection):
         connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
         audit(
             actor=current_user["username"],
-            action="USER_UNBLOCKED",
+            action=audit_action,
             target=target_user["username"],
-            detail=f"Removed {target_user['username']} from block: {reason}",
+            detail=f"{action_detail}: {reason}",
             status="OK",
             connection=connection,
         )
@@ -1115,14 +1139,18 @@ def unblock_user_route(
     )
     system_database.record_sandbox_activity(
         username=target_user["username"],
-        event_type="ADMIN_UNBLOCKED",
+        event_type=activity_type,
         target_resource=None,
-        detail=f"Unblocked by {current_user['username']}: {reason}",
+        detail=f"{action_detail} by {current_user['username']}: {reason}",
         suspicious=False,
         severity="LOW",
     )
     return {
-        "message": "User unblocked successfully",
+        "message": (
+            "User unblocked successfully"
+            if was_blocked
+            else "User restored from sandbox successfully"
+        ),
         "user_id": user_id,
         "username": target_user["username"],
     }
@@ -1207,22 +1235,20 @@ def deactivate_user(
 
 @app.get("/files")
 def get_files(http_request: Request, current_user: dict = Depends(require_user)):
-    if current_user.get("role") == "USER" and (current_user.get("containment_state") or "NORMAL") == "SANDBOXED":
-        lures = sandbox_manager.list_trap_catalog()
+    is_sandboxed = (
+        current_user.get("role") == "USER"
+        and (current_user.get("containment_state") or "NORMAL") == "SANDBOXED"
+    )
+    if is_sandboxed:
         system_database.record_sandbox_activity(
             username=current_user["username"],
             event_type="SANDBOX_FILE_LISTING",
-            target_resource="sandbox_catalog",
-            detail="Sandboxed user listed controlled deception trap files.",
+            target_resource="authorized_resources",
+            detail="Sandboxed user listed their normal authorized files.",
             suspicious=False,
             severity="MEDIUM",
             source_ip=http_request.client.host if http_request.client else None,
         )
-        return {
-            "count": len(lures),
-            "files": lures,
-            "controlled_environment": True,
-        }
     files = system_database.get_files() if current_user.get("role") == "ADMIN" else _list_user_files(current_user)
     return {
         "count": len(files),
@@ -1318,6 +1344,115 @@ def register_file(
         "message": "File registered successfully",
         "filename": request.filename
     }
+
+
+@app.post("/files/upload")
+def upload_and_register_file(
+    file: UploadFile = File(...),
+    owner_department: str = Form(..., min_length=1, max_length=128),
+    sensitivity: float = Form(..., ge=0.0, le=1.0),
+    access_scope: str = Form("ALL", min_length=1, max_length=500),
+    current_user: dict = Depends(require_recent_step_up),
+):
+    filename = file.filename or ""
+    if (
+        not filename
+        or len(filename) > 260
+        or filename in {".", ".."}
+        or "/" in filename
+        or "\\" in filename
+        or ":" in filename
+        or any(ord(character) < 32 for character in filename)
+    ):
+        raise HTTPException(status_code=422, detail="Choose a valid filename without a path.")
+    if Path(filename).suffix.casefold() not in ALLOWED_FILE_UPLOAD_EXTENSIONS:
+        raise HTTPException(
+            status_code=422,
+            detail="Upload a TXT, CSV, DOCX, XLSX, or PDF file.",
+        )
+    if not owner_department.strip():
+        raise HTTPException(status_code=422, detail="Owner department must not be empty.")
+    if not access_scope.strip():
+        raise HTTPException(status_code=422, detail="Resource access scope must be a non-empty explicit value.")
+    if file.size is not None and file.size > MAX_FILE_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File exceeds the 25 MiB upload limit.")
+    if system_database.get_file_by_filename(filename) is not None:
+        raise HTTPException(status_code=409, detail="A resource with that name is already registered.")
+
+    protected_root = interceptor.protected_folder
+    protected_root.mkdir(parents=True, exist_ok=True)
+    destination = (protected_root / filename).resolve()
+    if protected_root not in destination.parents:
+        raise HTTPException(status_code=422, detail="The selected filename is outside protected storage.")
+    if destination.exists():
+        raise HTTPException(status_code=409, detail="A file with that name already exists in protected storage.")
+
+    temporary_path = None
+    published = False
+    registered = False
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            prefix=".adcs-upload-",
+            suffix=".tmp",
+            dir=protected_root,
+            delete=False,
+        ) as staged_file:
+            temporary_path = Path(staged_file.name)
+            total_bytes = 0
+            while True:
+                chunk = file.file.read(64 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_FILE_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="File exceeds the 25 MiB upload limit.")
+                staged_file.write(chunk)
+
+        try:
+            os.link(temporary_path, destination)
+        except FileExistsError:
+            raise HTTPException(status_code=409, detail="A file with that name already exists in protected storage.")
+        published = True
+        temporary_path.unlink()
+        temporary_path = None
+
+        file_id = system_database.add_file(
+            filename,
+            owner_department.strip(),
+            sensitivity,
+            Path(filename).suffix[1:].upper(),
+            access_scope.strip(),
+            "ENABLED",
+            transaction_hook=lambda connection, created_id, resource_id: audit(
+                actor=current_user["username"],
+                action="FILE_REGISTERED",
+                target=filename,
+                detail=f"Uploaded and registered file {filename}",
+                status="OK",
+                connection=connection,
+            ),
+        )
+        registered = True
+        return {
+            "message": "File uploaded and registered successfully",
+            "filename": filename,
+            "resource_id": f"ADCS-F-{file_id:06d}",
+        }
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="A resource with that name is already registered.")
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        if published and not registered:
+            try:
+                destination.unlink(missing_ok=True)
+            except OSError:
+                logging.getLogger(__name__).exception(
+                    "Could not remove an unregistered protected upload: %s",
+                    destination,
+                )
+        file.file.close()
 
 
 @app.patch("/files/{file_id}")

@@ -52,7 +52,9 @@ npm ci
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal and sign in with the new administrator credentials you just created. The CLI completes administrator MFA enrollment; sign in with the current TOTP code when prompted before opening protected routes. In Protected Files, register `synthetic-personnel-record.txt` with sensitivity `0.9` and access scope `ALL`. Create a disposable USER account and use File Access to request that file; the first sensitive access should return a modified response for that user. Never copy credentials from historical reports or notes.
+Open the Vite URL printed in the terminal and sign in with the new administrator credentials you just created. The CLI completes administrator MFA enrollment; sign in with the current TOTP code when prompted before opening protected routes. In Protected Files, upload `synthetic-personnel-record.txt` with sensitivity `0.9` and access scope `ALL`. Uploads are limited to 25 MiB and TXT, CSV, DOCX, XLSX, or PDF, and are stored under the backend's `ADCS_ORIGINALS_PATH`. Create a disposable USER account and use My Files to request the file; the first sensitive access should return a modified response for that user. Never copy credentials from historical reports or notes.
+
+Admins can upload and register supported files directly through Protected Files; the browser sends them to the backend host, where they are stored under `ADCS_ORIGINALS_PATH`. Keep this directory on storage controlled by the backend service and do not expose it directly to users.
 
 Login optionally offers a consent checkbox to share the browser's location for this login. If selected and permitted by the browser, the encrypted coordinates are visible only in Admin → User Management for up to 30 days. They are client-reported and may be inaccurate or spoofed. A rapid change can create a review alert, but location is not authentication proof and does not automatically block access. Denying or skipping browser location does not prevent login.
 
@@ -151,14 +153,16 @@ An administrator must complete MFA and recent step-up verification before creati
 
 | Format | Current status | Behavior and limitation |
 |---|---|---|
-| TXT | Verified by format and API tests | Preserves ordinary text; masks recognized labeled sensitive fields and email addresses; appends a per-response trace marker. |
-| CSV | Verified by format tests | Preserves row/column structure and adds trace metadata; transforms recognized sensitive fields. |
-| XLSX | Verified for simple cell-only workbooks; unsupported features fail closed | The transform checks the OOXML package and workbook before editing, rejects formulas, comments, hyperlinks, external links, embedded VBA, drawings/charts, and other unsupported parts using case-normalized package paths, and clears document metadata. Schema/content transformation and rejection/cleanup are covered by format tests; complex workbooks are not supported for modified delivery. |
-| DOCX | Partial, with focused structural tests | Handles body/table/nested-table text and primary/first/even-page headers and footers; fails closed on unsupported notes, comments, tracked revisions, text boxes, and complex content. |
-| PDF | Verified by format and redaction tests | In-place permanent redaction using PyMuPDF, layout preservation, metadata scrubbing, and per-response trace marker. Verified across MODIFIED and DECOY modes; passes independent PyMuPDF and pypdf extraction checks. Advanced unsupported PDF features (encrypted, scan/OCR, form widgets, attachments) fail closed safely. |
-| XLSM and other binary formats | Unsupported; fail closed for MODIFIED/DECOY | No safe format-preserving transformation is registered. |
+| TXT | Verified by format and API tests | MODIFIED masks recognized sensitive fields in source text. DECOY creates a deterministic synthetic report without reading source contents. |
+| CSV | Verified by format tests | MODIFIED preserves row/column structure and transforms recognized sensitive fields. DECOY creates a synthetic CSV with generated records; source rows and values are not copied. |
+| XLSX | Verified for simple cell-only MODIFIED workbooks; unsupported features fail closed | MODIFIED checks the OOXML package and workbook, rejects unsupported content, and transforms cell values. DECOY creates a simple synthetic workbook without copying source cells or workbook structure. |
+| DOCX | MODIFIED has focused structural tests | MODIFIED handles body/table/nested-table text and primary/first/even-page headers and footers; unsupported complex content fails closed. DECOY creates a synthetic report rather than preserving the source layout or text. |
+| PDF | MODIFIED has format and redaction tests | MODIFIED permanently redacts searchable sensitive values, preserves page geometry, and scrubs metadata. DECOY creates a synthetic PDF without copying source text or pages. |
+| XLSM and other binary formats | Unsupported; fail closed for MODIFIED/DECOY | No safe transformation or synthetic decoy writer is registered. |
 
-Generated MODIFIED/DECOY files are temporary, trace-marked response artifacts. The API cleans them after delivery and on tested failure/interruption paths; OS-level deletion failure remains an operational limitation. See `docs/DELIVERY_AND_DEMO.md` for the current evidence and open gaps. The project uses application/API mediation: processes that can read the protected files directly can bypass ADCS outside the declared gateway boundary.
+DECOY content is generated from deterministic synthetic templates keyed by the authenticated user and filename; the API does not read or copy the protected file contents. Sandboxed users keep their normal authorized file list, receive synthetic responses for file requests, and are monitored. High effective risk, strong anomaly policies, or a request for a known trap lure can block the account and revoke its sessions. This is application/API mediation, not operating-system isolation; processes that can read protected storage directly can bypass ADCS.
+
+Generated MODIFIED artifacts contain format-specific trace markers. DECOY artifacts are correlated through server-side trace records; their content does not expose an ADCS marker. Generated files are written under `ADCS_DECOYS_PATH`; the API removes them after delivery in tests or when `ADCS_CLEANUP_DECOYS=1`. OS-level deletion failure remains an operational limitation. See `docs/DELIVERY_AND_DEMO.md` for evidence and open gaps.
 
 ## Verification
 

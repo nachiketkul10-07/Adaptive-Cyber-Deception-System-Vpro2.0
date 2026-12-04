@@ -42,18 +42,24 @@ function messageFromBody(body: unknown, fallback: string): string {
   return fallback;
 }
 
-/** JSON request. Always sends credentials so the session cookie is included. */
+/** API request. Supports JSON and multipart bodies while including the session cookie. */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   let res: Response;
   try {
     const method = options.method ?? "GET";
     const csrf = await csrfHeaders(path, method);
+    const body = options.body instanceof FormData
+      ? options.body
+      : options.body
+        ? JSON.stringify(options.body)
+        : undefined;
+    const isFormData = body instanceof FormData;
     res = await fetch(`${env.apiBaseUrl}${path}`, {
       method,
       credentials: "include",
       signal: options.signal,
-      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...csrf },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: { ...(options.body && !isFormData ? { "Content-Type": "application/json" } : {}), ...csrf },
+      body,
     });
   } catch {
     throw new ApiError("network", "Could not reach the ADCS server. Check your connection.");

@@ -14,6 +14,14 @@ export function useRegisterFile() {
   });
 }
 
+export function useUploadFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: filesApi.upload,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["files"] }),
+  });
+}
+
 export function sensitivityLabel(value: number): "Low" | "Medium" | "High" {
   if (value >= 0.7) return "High";
   if (value >= 0.4) return "Medium";

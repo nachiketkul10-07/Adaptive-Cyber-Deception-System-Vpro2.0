@@ -150,6 +150,7 @@ def test_retry_after_deception_is_scored_and_persisted_on_following_request(anal
 
     monkeypatch.setattr(api_main.policy_engine, "evaluate", controlled_policy)
     monkeypatch.setattr(api_main.feature_engine, "calculate_features", capture_features)
+    monkeypatch.setattr(api_main.system_database, "set_user_sandboxed", lambda *_args, **_kwargs: None)
 
     first = client.post("/files/access", json={"filename": filename}, headers=headers)
     assert first.status_code == 200, first.text
@@ -751,7 +752,9 @@ def test_real_pipeline_produces_original_modified_and_repeated_access_decoy(user
     repeated = client.post("/files/access", json={"filename": filename}, headers=headers)
     assert repeated.status_code == 200, repeated.text
     assert repeated.content != original
-    assert b"ADCS SECURITY METADATA" in repeated.content
+    assert b"Operations Review Summary" in repeated.content
+    assert b"Salary: 50000" not in repeated.content
+    assert b"Alex Example" not in repeated.content
     events = [
         event for event in api_main.behavior_database.get_all_events()
         if event["username"] == username and event["filename"] == filename
@@ -766,10 +769,11 @@ def test_real_pipeline_produces_original_modified_and_repeated_access_decoy(user
 def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_context, monkeypatch, mode):
     client, username, filename, original, headers = analyst_file_context
     generated_paths = []
-    generator = api_main.deception_engine.generate_modified_file if mode == "MODIFIED" else api_main.deception_engine.generate_decoy
+    generator_name = "generate_modified_file" if mode == "MODIFIED" else "generate_synthetic_decoy"
+    generator = getattr(api_main.deception_engine, generator_name)
 
-    def capture_output(source_path):
-        path, trace_id = generator(source_path)
+    def capture_output(source_path, *args):
+        path, trace_id = generator(source_path, *args)
         generated_paths.append(path)
         return path, trace_id
 
@@ -780,7 +784,7 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
     )
     monkeypatch.setattr(
         api_main.deception_engine,
-        "generate_modified_file" if mode == "MODIFIED" else "generate_decoy",
+        generator_name,
         capture_output,
     )
 
@@ -801,6 +805,8 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
     assert generated_paths and all(not path.exists() for path in generated_paths)
 
     if mode == "DECOY":
+        trace_content = trace_id
+        assert trace_id.encode() not in response.content
         trust_before_detection = api_main.trust_engine.get_trust(username)
         with monkeypatch.context() as failure_patch:
             def fail_trace_audit(*args, **kwargs):
@@ -809,7 +815,7 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
 
             failure_patch.setattr(api_main, "audit", fail_trace_audit)
             failed_detection = client.post(
-                "/trace/check", json={"content": response.content.decode("utf-8")}, headers=headers
+                "/trace/check", json={"content": trace_content}, headers=headers
             )
             assert failed_detection.status_code == 503
         assert api_main.alert_database.get_alert_by_trace_id(trace_id) is None
@@ -819,7 +825,7 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
         )
         assert api_main.trust_engine.get_trust(username) == trust_before_detection
 
-        detection = client.post("/trace/check", json={"content": response.content.decode("utf-8")}, headers=headers)
+        detection = client.post("/trace/check", json={"content": trace_content}, headers=headers)
         assert detection.status_code == 200, detection.text
         assert detection.json()["detected"] is True
         trace_feedback = [
@@ -830,7 +836,7 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
         trust_after_detection = api_main.trust_engine.get_trust(username)
         assert trust_after_detection < 0.5
 
-        duplicate_detection = client.post("/trace/check", json={"content": response.content.decode("utf-8")}, headers=headers)
+        duplicate_detection = client.post("/trace/check", json={"content": trace_content}, headers=headers)
         assert duplicate_detection.status_code == 200
         assert duplicate_detection.json()["alerts"][0]["duplicate"] is True
         trace_feedback = [
@@ -895,10 +901,10 @@ def test_concurrent_authenticated_file_requests_have_independent_traces_and_clea
     client, username, filename, original, headers = analyst_file_context
     generated_paths = []
     path_lock = threading.Lock()
-    generator = api_main.deception_engine.generate_decoy
+    generator = api_main.deception_engine.generate_synthetic_decoy
 
-    def capture_output(source_path):
-        path, trace_id = generator(source_path)
+    def capture_output(source_path, username):
+        path, trace_id = generator(source_path, username)
         with path_lock:
             generated_paths.append(path)
         return path, trace_id
@@ -912,7 +918,8 @@ def test_concurrent_authenticated_file_requests_have_independent_traces_and_clea
             "reason": "Force independent generated artifacts for this test.",
         },
     )
-    monkeypatch.setattr(api_main.deception_engine, "generate_decoy", capture_output)
+    monkeypatch.setattr(api_main.risk_engine, "calculate_risk", lambda _features: 0.1)
+    monkeypatch.setattr(api_main.deception_engine, "generate_synthetic_decoy", capture_output)
 
     def request_file(_index):
         return client.post("/files/access", json={"filename": filename}, headers=headers)
@@ -923,8 +930,9 @@ def test_concurrent_authenticated_file_requests_have_independent_traces_and_clea
     assert all(response.status_code == 200 for response in responses)
     trace_ids = [response.headers["X-ADCS-Trace-ID"] for response in responses]
     assert len(set(trace_ids)) == 4
-    assert all(trace_id.encode() in response.content for trace_id, response in zip(trace_ids, responses))
     assert all(response.content != original for response in responses)
+    assert all(trace_id.encode() not in response.content for trace_id, response in zip(trace_ids, responses))
+    assert len({response.content for response in responses}) == 1
     assert len(generated_paths) == 4
     assert len(set(generated_paths)) == 4
     assert all(not path.exists() for path in generated_paths)

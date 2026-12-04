@@ -1,13 +1,10 @@
-"""Controlled Deception Sandbox Manager for ADCS.
+"""Application-level deception containment state and synthetic trap utilities.
 
-When a user triggers high-risk / deceptive policies, ADCS transitions them into a
-controlled deception environment where:
-1. Real protected files are hidden/isolated and replaced with believable synthetic
-   trap lures containing fake credentials, fake financial records, and canary tokens.
-2. Every interaction inside the controlled environment is monitored and logged.
-3. Any suspicious action inside the controlled environment (e.g. accessing trap
-   lures, probing sensitive paths, or repeating anomalous requests) immediately
-   blocks the user account and revokes all active sessions.
+Sandboxed users retain their normal authorized file listing but receive
+source-independent synthetic responses through the ADCS file-access route.
+Requests are monitored; high-confidence suspicious activity can block the
+account and revoke its active sessions. This does not isolate host processes or
+network access outside ADCS.
 """
 
 from __future__ import annotations
@@ -19,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-# Realistic synthetic trap lures presented to sandboxed users
+# Known trap lure names for detection; these are not included in the My Files listing.
 SANDBOX_TRAP_FILES: List[Dict[str, Any]] = [
     {
         "id": 9001,
