@@ -1,4 +1,4 @@
-app = "adcs-cyber-deception"
+app = "adaptive-cyber-deception-system-vpro2-0"
 primary_region = "sin"
 
 [build]
@@ -13,6 +13,7 @@ primary_region = "sin"
   ADCS_REQUIRE_MFA_ADMIN = "true"
   ADCS_SERVE_FRONTEND = "true"
   ADCS_FRONTEND_DIST = "/app/frontend/dist"
+  ADCS_ALLOWED_ORIGINS = "https://adaptive-cyber-deception-system-vpro2-0.fly.dev"
   ADCS_TRUSTED_LOCATION_NETWORKS = "{}"
   ADCS_TRUSTED_PROXY_CIDRS = "[\"0.0.0.0/0\"]"
 
