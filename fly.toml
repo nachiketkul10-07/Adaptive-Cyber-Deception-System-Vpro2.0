@@ -1,43 +1,48 @@
-app = "adaptive-cyber-deception-system-vpro2-0"
-primary_region = "sin"
+# fly.toml app configuration file generated for adaptive-cyber-deception-system-vpro2-0 on 2026-12-04T09:31:56Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'adaptive-cyber-deception-system-vpro2-0'
+primary_region = 'sin'
 
 [build]
-  dockerfile = "Dockerfile.fly"
+  dockerfile = 'Dockerfile.fly'
 
 [env]
-  ADCS_DB_PATH = "/var/lib/adcs/adcs.db"
-  ADCS_ORIGINALS_PATH = "/var/lib/adcs/protected"
-  ADCS_DECOYS_PATH = "/var/lib/adcs/decoys"
-  ADCS_ENV = "production"
-  ADCS_COOKIE_SECURE = "true"
-  ADCS_REQUIRE_MFA_ADMIN = "true"
-  ADCS_SERVE_FRONTEND = "true"
-  ADCS_FRONTEND_DIST = "/app/frontend/dist"
-  ADCS_ALLOWED_ORIGINS = "https://adaptive-cyber-deception-system-vpro2-0.fly.dev"
-  ADCS_TRUSTED_LOCATION_NETWORKS = "{}"
-  ADCS_TRUSTED_PROXY_CIDRS = "[\"0.0.0.0/0\"]"
+  ADCS_ALLOWED_ORIGINS = 'https://adaptive-cyber-deception-system-vpro2-0.fly.dev'
+  ADCS_COOKIE_SECURE = 'true'
+  ADCS_DB_PATH = '/var/lib/adcs/adcs.db'
+  ADCS_DECOYS_PATH = '/var/lib/adcs/decoys'
+  ADCS_ENV = 'production'
+  ADCS_FRONTEND_DIST = '/app/frontend/dist'
+  ADCS_ORIGINALS_PATH = '/var/lib/adcs/protected'
+  ADCS_REQUIRE_MFA_ADMIN = 'true'
+  ADCS_SERVE_FRONTEND = 'true'
+  ADCS_TRUSTED_LOCATION_NETWORKS = '{}'
+  ADCS_TRUSTED_PROXY_CIDRS = '["0.0.0.0/0"]'
 
-[mounts]
-  source = "adcs_data"
-  destination = "/var/lib/adcs"
-  initial_size = "1gb"
+[[mounts]]
+  source = 'adcs_data'
+  destination = '/var/lib/adcs'
+  initial_size = '1gb'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "stop"
+  auto_stop_machines = 'stop'
   auto_start_machines = true
   min_machines_running = 0
-  processes = ["app"]
+  processes = ['app']
 
   [[http_service.checks]]
-    interval = "30s"
-    timeout = "5s"
-    grace_period = "15s"
-    method = "GET"
-    path = "/health"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '15s'
+    method = 'GET'
+    path = '/health'
 
 [[vm]]
-  memory = "1gb"
-  cpu_kind = "shared"
+  memory = '1gb'
+  cpu_kind = 'shared'
   cpus = 1
