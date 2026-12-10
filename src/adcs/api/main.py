@@ -391,8 +391,33 @@ class SandboxActivityReport(BaseModel):
     severity: str = "MEDIUM"
 
 
+UNBLOCK_REASON_PROFILES: dict[str, dict[str, float | str]] = {
+    "VERIFIED_FALSE_POSITIVE": {
+        "label": "Verified False Positive (Authorized Activity)",
+        "safety_score": 0.90,
+        "restored_trust": 0.85,
+    },
+    "VERIFIED_TRAVEL_OR_VPN": {
+        "label": "Verified Travel / Approved VPN Context",
+        "safety_score": 0.75,
+        "restored_trust": 0.75,
+    },
+    "CREDENTIAL_RESET_AND_REMEDIATED": {
+        "label": "Credential Reset & Endpoint Remediated",
+        "safety_score": 0.60,
+        "restored_trust": 0.65,
+    },
+    "PROVISIONAL_SUPERVISED_ACCESS": {
+        "label": "Provisional / Supervised Business Access",
+        "safety_score": 0.35,
+        "restored_trust": 0.50,
+    },
+}
+
+
 class UnblockUserRequest(BaseModel):
-    reason: str = "Admin verified valid access"
+    category: str = "VERIFIED_FALSE_POSITIVE"
+    reason: str = ""
 
 
 # ============================================================
@@ -541,6 +566,11 @@ def access_file(
 
             trust_value
         )
+
+        unblock_safety_score = system_database.get_unblock_safety_score(request.username)
+        if unblock_safety_score is not None:
+            unblock_risk_multiplier = 1.0 + round((1.0 - unblock_safety_score) * 0.4, 4)
+            effective_risk = min(1.0, round(effective_risk * unblock_risk_multiplier, 4))
 
         thresholds = _load_decision_thresholds()
 
@@ -1094,7 +1124,27 @@ def unblock_user_route(
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    reason = (data.reason.strip() if data and data.reason else "") or "Admin verified valid access"
+    if data is None:
+        raise HTTPException(
+            status_code=422,
+            detail="A valid unblock category and verification report (minimum 10 characters) are required.",
+        )
+    category = (data.category or "").strip()
+    if category not in UNBLOCK_REASON_PROFILES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid unblock category. Choose one of: {', '.join(UNBLOCK_REASON_PROFILES.keys())}.",
+        )
+    reason = (data.reason or "").strip()
+    if len(reason) < 10:
+        raise HTTPException(
+            status_code=422,
+            detail="Please provide a valid verification report or justification (at least 10 characters).",
+        )
+
+    profile = UNBLOCK_REASON_PROFILES[category]
+    safety_score = float(profile["safety_score"])
+    restored_trust = float(profile["restored_trust"])
 
     def unblock_user_and_audit(connection):
         connection.execute("DELETE FROM sessions WHERE username = ?", (target_user["username"],))
@@ -1102,7 +1152,10 @@ def unblock_user_route(
             actor=current_user["username"],
             action="USER_UNBLOCKED",
             target=target_user["username"],
-            detail=f"Removed {target_user['username']} from block: {reason}",
+            detail=(
+                f"Removed {target_user['username']} from block [{category}, "
+                f"safety_score={safety_score:.2f}]: {reason}"
+            ),
             status="OK",
             connection=connection,
         )
@@ -1110,16 +1163,22 @@ def unblock_user_route(
     system_database.unblock_user(
         user_id,
         admin_username=current_user["username"],
+        unblock_category=category,
+        unblock_reason=reason,
+        unblock_safety_score=safety_score,
         transaction_hook=unblock_user_and_audit,
     )
     trust_engine.trust_database.save_trust(
-        target_user["username"], 0.75, 0.0, datetime.now().astimezone().isoformat()
+        target_user["username"], restored_trust, 0.0, datetime.now().astimezone().isoformat()
     )
     system_database.record_sandbox_activity(
         username=target_user["username"],
         event_type="ADMIN_UNBLOCKED",
         target_resource=None,
-        detail=f"Unblocked by {current_user['username']}: {reason}",
+        detail=(
+            f"Unblocked by {current_user['username']} [{category}, "
+            f"safety_score={safety_score:.2f}]: {reason}"
+        ),
         suspicious=False,
         severity="LOW",
     )
@@ -1127,6 +1186,9 @@ def unblock_user_route(
         "message": "User unblocked successfully",
         "user_id": user_id,
         "username": target_user["username"],
+        "category": category,
+        "safety_score": safety_score,
+        "restored_trust": restored_trust,
     }
 
 

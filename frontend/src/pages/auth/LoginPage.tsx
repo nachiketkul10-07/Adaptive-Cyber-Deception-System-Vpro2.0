@@ -35,7 +35,6 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [shareLocation, setShareLocation] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -46,17 +45,17 @@ export default function LoginPage() {
     setLocationNotice(null);
     setSubmitting(true);
     try {
-      let locationContext: LoginLocationContext | null = null;
-      if (shareLocation) {
-        locationContext = await getUserLocation();
-        if (!locationContext) {
-          setLocationNotice("Location was unavailable. You can continue signing in without it.");
-        }
+      const locationContext = await getUserLocation();
+      if (!locationContext) {
+        setLocationNotice("Location access was denied or unavailable.");
+        setError("Location access is mandatory for all roles (Employee, Analyst, Administrator). Enable browser location permission and try again.");
+        return;
       }
       const result = await login({
         username,
         password,
-        ...(shareLocation ? { location_consent: true, location_context: locationContext } : {}),
+        location_consent: true,
+        location_context: locationContext,
       });
       if (result.status === "mfa-required") {
         navigate("/mfa");
@@ -113,19 +112,11 @@ export default function LoginPage() {
           </div>
         </FormField>
 
-        <label className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[color:var(--color-border)] p-3 text-xs text-[color:var(--color-text-muted)]">
-          <input
-            type="checkbox"
-            checked={shareLocation}
-            onChange={(event) => setShareLocation(event.target.checked)}
-            className="mt-0.5 accent-[color:var(--color-primary-500)]"
-          />
-          <span>
-            <span className="font-medium text-[color:var(--color-text)]">Share precise location for this login (optional)</span>
-            <br />
-            If you opt in, your browser sends its location estimate and accuracy to ADCS for security telemetry. Coordinates are encrypted at rest and retained for 30 days; expired records are pruned at startup or on a later login. Location can be inaccurate or spoofed and is not used by itself to authenticate you.
-          </span>
-        </label>
+        <div className="rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface-1)]/60 p-3 text-xs text-[color:var(--color-text-muted)]">
+          <span className="font-medium text-[color:var(--color-text)]">Mandatory Location Verification (All Roles)</span>
+          <br />
+          Browser location is required on every sign-in for Employees, Security Analysts, and Administrators. Coordinates are encrypted at rest and retained for 30 days for security telemetry.
+        </div>
 
         {locationNotice && (
           <p role="status" className="text-xs text-[color:var(--color-text-muted)]">{locationNotice}</p>

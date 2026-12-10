@@ -29,8 +29,15 @@ export const usersApi = {
     apiRequest<{ message: string; user_id: number }>(`/users/${id}`, { method: "PATCH", body: input }),
   disable: (id: number) => apiRequest<{ message: string; user_id: number }>(`/users/${id}/disable`, { method: "POST" }),
   enable: (id: number) => apiRequest<{ message: string; user_id: number }>(`/users/${id}/enable`, { method: "POST" }),
-  unblock: (id: number, reason = "Admin verified valid access") =>
-    apiRequest<{ message: string; user_id: number; username: string }>(`/users/${id}/unblock`, { method: "POST", body: { reason } }),
+  unblock: (id: number, payload: { category: string; reason: string }) =>
+    apiRequest<{
+      message: string;
+      user_id: number;
+      username: string;
+      category: string;
+      safety_score: number;
+      restored_trust: number;
+    }>(`/users/${id}/unblock`, { method: "POST", body: payload }),
   resetPassword: (id: number) => apiRequest<{ message: string; temporary_password: string }>(`/users/${id}/reset-password`, { method: "POST" }),
   resetMfa: (id: number) => apiRequest<{ message: string }>(`/users/${id}/reset-mfa`, { method: "POST" }),
 };

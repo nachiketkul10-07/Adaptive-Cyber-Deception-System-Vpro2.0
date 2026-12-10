@@ -160,6 +160,9 @@ class SystemDatabase:
             ("blocked_at", "TEXT"),
             ("unblocked_by", "TEXT"),
             ("unblocked_at", "TEXT"),
+            ("unblock_category", "TEXT"),
+            ("unblock_reason", "TEXT"),
+            ("unblock_safety_score", "REAL"),
         ):
             if col_name not in user_columns:
                 cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
@@ -376,7 +379,10 @@ class SystemDatabase:
                 blocked_reason,
                 blocked_at,
                 unblocked_by,
-                unblocked_at
+                unblocked_at,
+                unblock_category,
+                unblock_reason,
+                unblock_safety_score
             FROM users
             ORDER BY username
         """)
@@ -411,6 +417,9 @@ class SystemDatabase:
                 "blocked_at": row[18],
                 "unblocked_by": row[19],
                 "unblocked_at": row[20],
+                "unblock_category": row[21],
+                "unblock_reason": row[22],
+                "unblock_safety_score": row[23],
             })
 
         return users
@@ -423,7 +432,8 @@ class SystemDatabase:
                 id, user_id, username, full_name, email, role, department,
                 device, location, account_status, must_change_password,
                 mfa_enabled, sensitivity_ceiling, resource_scope, created_at, last_login,
-                containment_state, blocked_reason, blocked_at, unblocked_by, unblocked_at
+                containment_state, blocked_reason, blocked_at, unblocked_by, unblocked_at,
+                unblock_category, unblock_reason, unblock_safety_score
             FROM users WHERE id = ?
         """, (user_id,))
         row = cursor.fetchone()
@@ -452,6 +462,9 @@ class SystemDatabase:
             "blocked_at": row[18],
             "unblocked_by": row[19],
             "unblocked_at": row[20],
+            "unblock_category": row[21],
+            "unblock_reason": row[22],
+            "unblock_safety_score": row[23],
         }
 
     def get_files(self):
@@ -615,7 +628,15 @@ class SystemDatabase:
             if owns_connection:
                 connection.close()
 
-    def unblock_user(self, user_id: int, admin_username: str, transaction_hook=None):
+    def unblock_user(
+        self,
+        user_id: int,
+        admin_username: str,
+        unblock_category: str = "VERIFIED_FALSE_POSITIVE",
+        unblock_reason: str = "",
+        unblock_safety_score: float = 0.90,
+        transaction_hook=None,
+    ):
         """Restore a blocked user to ACTIVE/NORMAL state on explicit admin approval."""
         connection = sqlite3.connect(self.database_path)
         try:
@@ -630,11 +651,21 @@ class SystemDatabase:
                     blocked_at = NULL,
                     unblocked_by = ?,
                     unblocked_at = ?,
+                    unblock_category = ?,
+                    unblock_reason = ?,
+                    unblock_safety_score = ?,
                     failed_login_attempts = 0,
                     locked_until = NULL
                 WHERE id = ?
                 """,
-                (admin_username, now, user_id),
+                (
+                    admin_username,
+                    now,
+                    unblock_category,
+                    unblock_reason,
+                    unblock_safety_score,
+                    user_id,
+                ),
             )
             if transaction_hook is not None:
                 transaction_hook(connection)
@@ -642,6 +673,20 @@ class SystemDatabase:
         except Exception:
             connection.rollback()
             raise
+        finally:
+            connection.close()
+
+    def get_unblock_safety_score(self, username: str) -> float | None:
+        """Return the safety score recorded when a previously blocked user was unblocked."""
+        connection = sqlite3.connect(self.database_path)
+        try:
+            row = connection.execute(
+                "SELECT unblock_safety_score FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+            if not row or row[0] is None:
+                return None
+            return float(row[0])
         finally:
             connection.close()
 

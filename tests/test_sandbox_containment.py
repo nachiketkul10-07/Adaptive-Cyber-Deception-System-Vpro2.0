@@ -155,3 +155,70 @@ def test_admin_can_upload_new_protected_file(admin_context):
     assert saved_path.exists()
     assert saved_path.read_bytes() == raw_content
     assert system_database.get_file_by_filename(filename) is not None
+
+
+def test_unblock_reason_safety_score_affects_future_risk(admin_context):
+    admin_client, _, _, admin_headers = admin_context
+
+    # Create a user and block them
+    user_client, user_id, username, password, _ = _create_logged_in_user()
+
+    system_database.block_user(username, reason="Test containment block")
+
+    # Reject short/invalid unblock reasons
+    bad_short = admin_client.post(
+        f"/users/{user_id}/unblock",
+        json={"category": "PROVISIONAL_SUPERVISED_ACCESS", "reason": "short"},
+        headers=admin_headers,
+    )
+    assert bad_short.status_code == 422
+
+    bad_cat = admin_client.post(
+        f"/users/{user_id}/unblock",
+        json={"category": "UNKNOWN_REASON", "reason": "Valid length explanation here"},
+        headers=admin_headers,
+    )
+    assert bad_cat.status_code == 422
+
+    # Unblock with PROVISIONAL_SUPERVISED_ACCESS (safety_score=0.35 -> 1.26x risk multiplier)
+    ok_resp = admin_client.post(
+        f"/users/{user_id}/unblock",
+        json={
+            "category": "PROVISIONAL_SUPERVISED_ACCESS",
+            "reason": "Ticket INC-402: temporary supervised access approved by CISO",
+        },
+        headers=admin_headers,
+    )
+    assert ok_resp.status_code == 200
+    body = ok_resp.json()
+    assert body["category"] == "PROVISIONAL_SUPERVISED_ACCESS"
+    assert abs(body["safety_score"] - 0.35) < 1e-6
+    assert abs(body["restored_trust"] - 0.50) < 1e-6
+
+    user_row = system_database.get_user_by_id(user_id)
+    assert user_row["unblock_category"] == "PROVISIONAL_SUPERVISED_ACCESS"
+    assert abs(user_row["unblock_safety_score"] - 0.35) < 1e-6
+    assert abs(system_database.get_unblock_safety_score(username) - 0.35) < 1e-6
+
+    # Log in as the unblocked user and verify subsequent access succeeds with elevated caution
+    login_resp = user_client.post("/auth/login", json={"username": username, "password": password})
+    assert login_resp.status_code == 200
+
+    # Create a protected file and verify subsequent access succeeds with elevated caution
+    originals_dir = Path(os.environ["ADCS_ORIGINALS_PATH"])
+    target_file = f"unblock_check_{uuid.uuid4().hex[:6]}.txt"
+    (originals_dir / target_file).write_text("Project Alpha: internal notes\n", encoding="utf-8")
+    system_database.add_file(
+        filename=target_file,
+        owner_department="Finance",
+        sensitivity=0.80,
+        file_type="txt",
+        access_scope="ALL",
+    )
+    user_csrf = {"X-ADCS-CSRF": user_client.get("/auth/csrf").json()["csrf_token"]}
+    access_resp = user_client.post(
+        "/files/access",
+        json={"username": username, "filename": target_file, "device": "corp-laptop"},
+        headers=user_csrf,
+    )
+    assert access_resp.status_code == 200

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { FormField, Input, Select } from "@/components/ui/FormField";
 import { Modal } from "@/components/ui/Modal";
 import { ApiError } from "@/lib/apiError";
+import { CORPORATE_DEPARTMENTS, RESOURCE_SCOPE_OPTIONS } from "@/features/users/userOptions";
 import type { SystemUser, UserUpdateInput } from "@/types/api";
 
 type EditableUser = {
@@ -106,7 +107,14 @@ export function EditUserDialog({ user, open, onClose }: { user: SystemUser; open
             </Select>
           </FormField>
           <FormField label="Department" htmlFor="edit-department">
-            <Input id="edit-department" value={form.department} onChange={(event) => setForm({ ...form, department: event.target.value })} required />
+            <Select id="edit-department" value={form.department} onChange={(event) => setForm({ ...form, department: event.target.value })} required>
+              {!CORPORATE_DEPARTMENTS.includes(form.department as (typeof CORPORATE_DEPARTMENTS)[number]) && form.department && (
+                <option value={form.department}>{form.department}</option>
+              )}
+              {CORPORATE_DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
+            </Select>
           </FormField>
           <FormField label="Device" htmlFor="edit-device">
             <Input id="edit-device" value={form.device} onChange={(event) => setForm({ ...form, device: event.target.value })} required />
@@ -118,10 +126,17 @@ export function EditUserDialog({ user, open, onClose }: { user: SystemUser; open
             <Input id="edit-sensitivity-ceiling" type="number" min="0" max="1" step="0.01" value={form.sensitivity_ceiling} onChange={(event) => setForm({ ...form, sensitivity_ceiling: event.target.value })} required />
           </FormField>
           <FormField label="Permitted resource scope" htmlFor="edit-resource-scope">
-            <Input id="edit-resource-scope" value={form.resource_scope} onChange={(event) => setForm({ ...form, resource_scope: event.target.value })} required />
+            <Select id="edit-resource-scope" value={form.resource_scope} onChange={(event) => setForm({ ...form, resource_scope: event.target.value })} required>
+              {!RESOURCE_SCOPE_OPTIONS.some((opt) => opt.value === form.resource_scope) && form.resource_scope && (
+                <option value={form.resource_scope}>{form.resource_scope}</option>
+              )}
+              {RESOURCE_SCOPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </Select>
           </FormField>
         </div>
-        <p className="-mt-2 text-xs text-[color:var(--color-text-muted)]">Scope examples: ALL, DEPARTMENT, USER:name, ROLE:role, resource ID, or a comma-separated list.</p>
+        <p className="-mt-2 text-xs text-[color:var(--color-text-muted)]">Controls whether access is allowed across all permitted files, restricted to department, or scoped by role.</p>
         <label className="flex items-start gap-2 text-xs text-[color:var(--color-text-secondary)]">
           <input type="checkbox" checked={form.must_change_password} onChange={(event) => setForm({ ...form, must_change_password: event.target.checked })} />
           Require a password change at next sign-in

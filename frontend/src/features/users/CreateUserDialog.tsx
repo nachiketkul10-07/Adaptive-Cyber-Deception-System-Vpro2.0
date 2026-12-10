@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { FormField, Input, Select } from "@/components/ui/FormField";
 import { useCreateUser } from "@/features/users/useUsers";
 import { ApiError } from "@/lib/apiError";
+import { CORPORATE_DEPARTMENTS, RESOURCE_SCOPE_OPTIONS } from "@/features/users/userOptions";
 import { QRCode } from "@/components/qr";
 
 const initial = {
@@ -192,7 +193,12 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
           </Select>
         </FormField>
         <FormField label="Department" htmlFor="new-department">
-          <Input id="new-department" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} required />
+          <Select id="new-department" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} required>
+            <option value="" disabled>Select department…</option>
+            {CORPORATE_DEPARTMENTS.map((dept) => (
+              <option key={dept} value={dept}>{dept}</option>
+            ))}
+          </Select>
         </FormField>
         <FormField label="Device" htmlFor="new-device">
           <Input id="new-device" value={form.device} onChange={(e) => setForm({ ...form, device: e.target.value })} required />
@@ -204,8 +210,12 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
           <Input id="new-sensitivity-ceiling" type="number" min="0" max="1" step="0.01" value={form.sensitivity_ceiling} onChange={(e) => setForm({ ...form, sensitivity_ceiling: e.target.value })} required />
         </FormField>
         <FormField label="Permitted resource scope" htmlFor="new-resource-scope">
-          <Input id="new-resource-scope" value={form.resource_scope} onChange={(e) => setForm({ ...form, resource_scope: e.target.value })} required />
-          <p className="text-xs text-[color:var(--color-text-muted)]">Use ALL, DEPARTMENT, USER:name, ROLE:role, or a comma-separated list.</p>
+          <Select id="new-resource-scope" value={form.resource_scope} onChange={(e) => setForm({ ...form, resource_scope: e.target.value })} required>
+            {RESOURCE_SCOPE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </Select>
+          <p className="text-xs text-[color:var(--color-text-muted)]">Controls whether access is allowed across all files, limited to the user's department, or scoped by role.</p>
         </FormField>
         <label className="flex items-start gap-2 text-xs text-[color:var(--color-text-secondary)]">
           <input type="checkbox" checked={form.mfa_required} onChange={(e) => setForm({ ...form, mfa_required: e.target.checked })} />

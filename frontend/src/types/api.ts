@@ -24,6 +24,9 @@ export interface SystemUser {
   blocked_at?: string | null;
   unblocked_by?: string | null;
   unblocked_at?: string | null;
+  unblock_category?: string | null;
+  unblock_reason?: string | null;
+  unblock_safety_score?: number | null;
   created_at?: string;
   last_login?: string;
 }

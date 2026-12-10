@@ -8,11 +8,12 @@ import { SearchInput, Pagination } from "@/components/ui/SearchInput";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
-import { FormField, Input } from "@/components/ui/FormField";
+import { FormField, Input, Select } from "@/components/ui/FormField";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useUsers } from "@/features/users/useUsers";
 import { CreateUserDialog } from "@/features/users/CreateUserDialog";
 import { EditUserDialog } from "@/features/users/EditUserDialog";
+import { UNBLOCK_REASON_OPTIONS } from "@/features/users/userOptions";
 import { useClientTable } from "@/lib/useClientTable";
 import { ApiError } from "@/lib/apiError";
 import type { LoginLocation, SystemUser } from "@/types/api";
@@ -79,12 +80,19 @@ function UserActions({ user }: { user: SystemUser }) {
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [unblockOpen, setUnblockOpen] = useState(false);
-  const [unblockReason, setUnblockReason] = useState("Admin verified valid access");
+  const [unblockCategory, setUnblockCategory] = useState<string>(UNBLOCK_REASON_OPTIONS[0].value);
+  const [unblockReason, setUnblockReason] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const selectedUnblockProfile = UNBLOCK_REASON_OPTIONS.find((opt) => opt.value === unblockCategory) ?? UNBLOCK_REASON_OPTIONS[0];
   const action = useMutation({
     mutationFn: async (kind: "toggle" | "unblock" | "password" | "mfa"): Promise<{ message: string; user_id?: number; temporary_password?: string }> => {
-      if (kind === "unblock") return usersApi.unblock(user.id, unblockReason.trim() || "Admin verified valid access");
+      if (kind === "unblock") {
+        return usersApi.unblock(user.id, {
+          category: unblockCategory,
+          reason: unblockReason.trim(),
+        });
+      }
       if (kind === "toggle") return user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? usersApi.disable(user.id) : usersApi.enable(user.id);
       if (kind === "password") return usersApi.resetPassword(user.id);
       return usersApi.resetMfa(user.id);
@@ -136,7 +144,12 @@ function UserActions({ user }: { user: SystemUser }) {
       footer={
         <>
           <Button size="sm" variant="secondary" onClick={() => setUnblockOpen(false)}>Cancel</Button>
-          <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => action.mutate("unblock")}>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={action.isPending || unblockReason.trim().length < 10}
+            onClick={() => action.mutate("unblock")}
+          >
             {action.isPending ? "Unblocking…" : "Confirm Unblock"}
           </Button>
         </>
@@ -148,13 +161,37 @@ function UserActions({ user }: { user: SystemUser }) {
             <strong>Block Reason:</strong> {user.blocked_reason}
           </p>
         )}
-        <FormField label="Verification / Unblock Justification" htmlFor={`unblock-reason-${user.id}`}>
+        <FormField label="Unblock Reason Category" htmlFor={`unblock-category-${user.id}`}>
+          <Select
+            id={`unblock-category-${user.id}`}
+            value={unblockCategory}
+            onChange={(e) => setUnblockCategory(e.target.value)}
+          >
+            {UNBLOCK_REASON_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label} (Safety {opt.safetyScore.toFixed(2)})
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <div className="rounded border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)] px-3 py-2 text-xs">
+          <div className="flex items-center justify-between font-medium text-[color:var(--color-text-primary)]">
+            <span>Assigned Safety Score: {selectedUnblockProfile.safetyScore.toFixed(2)}</span>
+            <span>Restored Trust: {selectedUnblockProfile.restoredTrust.toFixed(2)}</span>
+          </div>
+          <p className="mt-1 text-[color:var(--color-text-muted)]">{selectedUnblockProfile.description}</p>
+        </div>
+        <FormField label="Verification Report / Incident Notes" htmlFor={`unblock-reason-${user.id}`}>
           <Input
             id={`unblock-reason-${user.id}`}
             value={unblockReason}
             onChange={(e) => setUnblockReason(e.target.value)}
-            placeholder="Reason for removing user from block"
+            placeholder="Document ticket ID, user verification, or remediation details (min 10 chars)"
+            required
           />
+          {unblockReason.trim().length > 0 && unblockReason.trim().length < 10 && (
+            <p className="text-xs text-amber-400">Please enter at least 10 characters explaining why access is safe to restore.</p>
+          )}
         </FormField>
       </div>
     </Modal>
