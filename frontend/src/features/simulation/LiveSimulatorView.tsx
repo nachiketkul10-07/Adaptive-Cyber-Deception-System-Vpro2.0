@@ -18,12 +18,19 @@ const SCENARIO_PRESETS = [
 ] as const;
 
 const STATUS_COLORS: Record<SimulationStage["status"], string> = {
-  PASS: "#14b8a6",
+  PASS: "#2dd4bf",
   WARN: "#f59e0b",
   BLOCK: "#ef4444",
   TRAP: "#fb7185",
-  SKIP: "#475569",
+  SKIP: "#64748b",
 };
+
+function decisionColor(decision: string): string {
+  if (decision === "ORIGINAL") return "#2dd4bf";
+  if (decision === "MODIFIED") return "#fbbf24";
+  if (decision === "DECOY") return "#fb7185";
+  return "#ef4444";
+}
 
 function decisionBadgeClass(decision: string): string {
   if (decision === "ORIGINAL") return "border-teal-500/40 bg-teal-500/15 text-teal-300";
@@ -53,6 +60,24 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawTruncatedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+) {
+  if (ctx.measureText(text).width <= maxWidth) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  let clipped = text;
+  while (clipped.length > 3 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+    clipped = clipped.slice(0, -1);
+  }
+  ctx.fillText(`${clipped}…`, x, y);
+}
+
 export function LiveSimulatorView() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [scenarios, setScenarios] = useState<LiveSimulationScenario[]>([]);
@@ -60,7 +85,7 @@ export function LiveSimulatorView() {
   const [activeStageIndex, setActiveStageIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [runAllMode, setRunAllMode] = useState(false);
-  const [speed, setSpeed] = useState<1 | 2>(1);
+  const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
   const [selectedId, setSelectedId] = useState<string>("ALL");
   const [error, setError] = useState<string | null>(null);
 
@@ -82,10 +107,10 @@ export function LiveSimulatorView() {
 
   const currentScenario = scenarios[activeIndex] ?? null;
 
-  // Advance stages & scenarios automatically while playing
+  // Normal human-readable pacing: 1x = 2.3s per stage, 0.5x = 3.8s, 2x = 1.2s
   useEffect(() => {
     if (!isPlaying || !currentScenario) return;
-    const stepMs = speed === 2 ? 650 : 1200;
+    const stepMs = speed === 0.5 ? 3800 : speed === 1 ? 2300 : 1200;
     const timer = window.setInterval(() => {
       setActiveStageIndex((prevStage) => {
         if (prevStage < currentScenario.stages.length - 1) {
@@ -102,7 +127,7 @@ export function LiveSimulatorView() {
     return () => window.clearInterval(timer);
   }, [isPlaying, currentScenario, runAllMode, activeIndex, scenarios.length, speed]);
 
-  // 60fps HTML5 Canvas animation loop
+  // 60fps Computer-to-Computer HTML5 Canvas renderer
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -119,19 +144,17 @@ export function LiveSimulatorView() {
 
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
-      const width = Math.max(640, rect.width || 760);
-      const height = 380;
+      const width = Math.max(760, rect.width || 880);
+      const height = 430;
       if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
         canvas.width = Math.floor(width * dpr);
         canvas.height = Math.floor(height * dpr);
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Background
+      // Background + crisp cyber grid
       ctx.fillStyle = "#080f14";
       ctx.fillRect(0, 0, width, height);
-
-      // Cyber grid
       ctx.strokeStyle = "rgba(20, 184, 166, 0.06)";
       ctx.lineWidth = 1;
       for (let gx = 0; gx < width; gx += 32) {
@@ -147,6 +170,220 @@ export function LiveSimulatorView() {
         ctx.stroke();
       }
 
+      // Top HUD Banner
+      ctx.save();
+      ctx.fillStyle = "rgba(13, 22, 30, 0.94)";
+      drawRoundedRect(ctx, 14, 12, width - 28, 36, 8);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(45, 212, 191, 0.28)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 12px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      const hudTitle = currentScenario
+        ? `SCENARIO ${activeIndex + 1}/${scenarios.length}: ${currentScenario.title.toUpperCase()}`
+        : "COMPUTER-TO-COMPUTER ADCS SIMULATOR — SELECT A SITUATION OR CLICK 'RUN FULL DEMO'";
+      drawTruncatedText(ctx, hudTitle, 26, 34, width - 230);
+
+      if (currentScenario) {
+        const dec = currentScenario.metrics.decision;
+        ctx.textAlign = "right";
+        ctx.fillStyle = decisionColor(dec);
+        ctx.fillText(`OUTCOME: ${dec}`, width - 26, 34);
+      }
+      ctx.restore();
+
+      // Layout geometry: Left = Client Computer, Center = Network Link, Right = ADCS Server
+      const pad = 16;
+      const clientW = Math.round(width * 0.30);
+      const netW = Math.round(width * 0.14);
+      const serverX = pad + clientW + netW;
+      const serverW = width - serverX - pad;
+      const panelY = 60;
+      const panelH = height - panelY - 14;
+
+      // 1. LEFT: OUTSIDE — USER COMPUTER (CLIENT)
+      ctx.save();
+      ctx.fillStyle = "rgba(13, 22, 30, 0.94)";
+      ctx.strokeStyle = "rgba(51, 65, 85, 0.9)";
+      ctx.lineWidth = 1.2;
+      drawRoundedRect(ctx, pad, panelY, clientW, panelH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#2dd4bf";
+      ctx.font = "700 12px Inter, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("OUTSIDE: USER COMPUTER", pad + 14, panelY + 24);
+
+      // Monitor Bezel inside client box
+      const monX = pad + 14;
+      const monY = panelY + 38;
+      const monW = clientW - 28;
+      const monH = 210;
+      const dec = currentScenario?.metrics.decision ?? "IDLE";
+      const stageDone = currentScenario ? activeStageIndex >= currentScenario.stages.length - 1 : false;
+      const monBorder = currentScenario && stageDone ? decisionColor(dec) : "#14b8a6";
+
+      ctx.fillStyle = "#060b10";
+      ctx.strokeStyle = monBorder;
+      ctx.lineWidth = 2;
+      drawRoundedRect(ctx, monX, monY, monW, monH, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Monitor stand
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(monX + monW / 2 - 18, monY + monH, 36, 12);
+      drawRoundedRect(ctx, monX + monW / 2 - 48, monY + monH + 12, 96, 6, 3);
+      ctx.fill();
+
+      if (currentScenario) {
+        const u = currentScenario.user_context;
+        ctx.font = "500 11px ui-monospace, monospace";
+        ctx.fillStyle = "#f8fafc";
+        drawTruncatedText(ctx, `USER : ${u.username} (${u.role})`, monX + 12, monY + 24, monW - 24);
+        ctx.fillStyle = "#94a3b8";
+        drawTruncatedText(ctx, `DEPT : ${u.department}`, monX + 12, monY + 44, monW - 24);
+        drawTruncatedText(ctx, `DEV  : ${u.device}`, monX + 12, monY + 64, monW - 24);
+        const geoWarn = /VPN|Proxy|DENIED/i.test(u.location);
+        ctx.fillStyle = geoWarn ? "#fbbf24" : "#2dd4bf";
+        drawTruncatedText(ctx, `GEO  : ${u.location}`, monX + 12, monY + 84, monW - 24);
+
+        ctx.strokeStyle = "rgba(51, 65, 85, 0.7)";
+        ctx.beginPath();
+        ctx.moveTo(monX + 12, monY + 100);
+        ctx.lineTo(monX + monW - 12, monY + 100);
+        ctx.stroke();
+
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "600 11px Inter, system-ui, sans-serif";
+        ctx.fillText("Action on Workstation:", monX + 12, monY + 120);
+        ctx.fillStyle = "#2dd4bf";
+        ctx.font = "500 11px ui-monospace, monospace";
+        drawTruncatedText(ctx, `GET ${u.target_file}`, monX + 12, monY + 140, monW - 24);
+
+        // Status banner on user monitor
+        const statusColor = stageDone ? decisionColor(dec) : "#f59e0b";
+        ctx.fillStyle = "rgba(17, 29, 39, 0.95)";
+        ctx.strokeStyle = statusColor;
+        ctx.lineWidth = 1.2;
+        drawRoundedRect(ctx, monX + 12, monY + 162, monW - 24, 34, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = statusColor;
+        ctx.font = "700 11px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          stageDone ? `RECEIVED: ${dec}` : "AWAITING ADCS RESPONSE…",
+          monX + monW / 2,
+          monY + 183,
+        );
+      } else {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "500 11px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("Workstation Idle", monX + monW / 2, monY + 95);
+        ctx.fillText("Select a scenario to begin", monX + monW / 2, monY + 116);
+      }
+
+      // Client bottom summary box
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "600 11px Inter, system-ui, sans-serif";
+      ctx.fillText("Client Screen Outcome:", pad + 14, monY + monH + 40);
+      ctx.fillStyle = currentScenario && stageDone ? decisionColor(dec) : "#64748b";
+      ctx.font = "500 11px ui-monospace, monospace";
+      const clientHint = currentScenario
+        ? stageDone
+          ? currentScenario.preview.replace(/\s+/g, " ").trim()
+          : "Request in flight over encrypted channel…"
+        : "No active request.";
+      drawTruncatedText(ctx, clientHint, pad + 14, monY + monH + 60, clientW - 28);
+      ctx.restore();
+
+      // 2. CENTER: NETWORK CONDUIT (COMPUTER <-> ADCS SERVER)
+      const netLeft = pad + clientW;
+      const netRight = serverX;
+      const netMidX = (netLeft + netRight) / 2;
+      const yReq = panelY + 115;
+      const yResp = panelY + 215;
+
+      ctx.save();
+      ctx.strokeStyle = "rgba(100, 116, 139, 0.45)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(netLeft + 4, yReq);
+      ctx.lineTo(netRight - 4, yReq);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(netLeft + 4, yResp);
+      ctx.lineTo(netRight - 4, yResp);
+      ctx.stroke();
+
+      ctx.fillStyle = "#2dd4bf";
+      ctx.font = "600 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("REQUEST →", netMidX, yReq - 12);
+
+      const respColor = currentScenario ? decisionColor(dec) : "#64748b";
+      ctx.fillStyle = respColor;
+      ctx.fillText(currentScenario ? `← ${dec}` : "← RESPONSE", netMidX, yResp + 20);
+
+      // Gateway pill
+      ctx.fillStyle = "#111d27";
+      ctx.strokeStyle = "rgba(20, 184, 166, 0.45)";
+      ctx.lineWidth = 1;
+      drawRoundedRect(ctx, netMidX - 42, (yReq + yResp) / 2 - 14, 84, 28, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 10px ui-monospace, monospace";
+      ctx.fillText("TLS 1.3", netMidX, (yReq + yResp) / 2 + 4);
+
+      // Animated Packet (Normal speed smooth travel)
+      if (currentScenario) {
+        const speedFactor = speed === 0.5 ? 0.45 : speed === 1 ? 0.75 : 1.35;
+        packetProgress = (packetProgress + dt * speedFactor) % 1;
+
+        if (activeStageIndex <= 2) {
+          const px = netLeft + 8 + (netRight - netLeft - 16) * packetProgress;
+          ctx.shadowColor = "#14b8a6";
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = "#2dd4bf";
+          ctx.beginPath();
+          ctx.arc(px, yReq, 6, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (activeStageIndex >= 4) {
+          const px = netRight - 8 - (netRight - netLeft - 16) * packetProgress;
+          ctx.shadowColor = respColor;
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = respColor;
+          ctx.beginPath();
+          ctx.arc(px, yResp, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // 3. RIGHT: INSIDE — ADCS DEFENSE SERVER
+      ctx.save();
+      ctx.fillStyle = "rgba(13, 22, 30, 0.94)";
+      ctx.strokeStyle = "rgba(51, 65, 85, 0.9)";
+      ctx.lineWidth = 1.2;
+      drawRoundedRect(ctx, serverX, panelY, serverW, panelH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#2dd4bf";
+      ctx.font = "700 12px Inter, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("INSIDE: ADCS DEFENSE SYSTEM (REAL ENGINE PIPELINE)", serverX + 16, panelY + 24);
+
       const stages = currentScenario?.stages ?? [
         { name: "Auth & Geo", status: "SKIP" as const, detail: "Ready" },
         { name: "Static RBAC", status: "SKIP" as const, detail: "Ready" },
@@ -156,123 +393,106 @@ export function LiveSimulatorView() {
         { name: "Containment", status: "SKIP" as const, detail: "Ready" },
       ];
 
-      // 2x3 topology layout so labels and arrows have generous breathing room
-      const marginX = 95;
-      const colSpan = (width - marginX * 2) / 2;
-      const row1Y = 108;
-      const row2Y = 264;
-      const nodes = stages.map((stage, i) => {
-        const isTop = i < 3;
-        const col = isTop ? i : 5 - i; // snake flow: 0->1->2 then down to 3->4->5
-        return {
-          x: marginX + col * colSpan,
-          y: isTop ? row1Y : row2Y,
-          stage,
-          index: i,
-        };
-      });
+      // 2x3 grid of clear pipeline stages inside ADCS server
+      const cols = 3;
+      const gapX = 12;
+      const gapY = 14;
+      const innerPad = 16;
+      const boxW = (serverW - innerPad * 2 - gapX * (cols - 1)) / cols;
+      const boxH = 92;
+      const startY = panelY + 40;
 
-      // Draw connecting edges
-      for (let i = 0; i < nodes.length - 1; i++) {
-        const a = nodes[i];
-        const b = nodes[i + 1];
-        const reached = currentScenario ? i < activeStageIndex : false;
-        const edgeColor = reached ? STATUS_COLORS[b.stage.status] : "rgba(148, 163, 184, 0.2)";
+      stages.forEach((stage, i) => {
+        const row = Math.floor(i / cols);
+        const col = i % cols;
+        const bx = serverX + innerPad + col * (boxW + gapX);
+        const by = startY + row * (boxH + gapY);
 
-        ctx.save();
-        ctx.strokeStyle = edgeColor;
-        ctx.lineWidth = reached ? 2.5 : 1.5;
-        if (!reached) ctx.setLineDash([6, 6]);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Animated traveling packet along active edge
-      if (currentScenario && activeStageIndex > 0) {
-        packetProgress = (packetProgress + dt * (speed === 2 ? 2.1 : 1.2)) % 1;
-        const fromNode = nodes[activeStageIndex - 1];
-        const toNode = nodes[activeStageIndex];
-        const px = fromNode.x + (toNode.x - fromNode.x) * packetProgress;
-        const py = fromNode.y + (toNode.y - fromNode.y) * packetProgress;
-        const pColor = STATUS_COLORS[toNode.stage.status];
-
-        ctx.save();
-        ctx.shadowColor = pColor;
-        ctx.shadowBlur = 16;
-        ctx.fillStyle = pColor;
-        ctx.beginPath();
-        ctx.arc(px, py, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Draw nodes
-      const boxW = 148;
-      const boxH = 74;
-      nodes.forEach((node) => {
-        const isCurrent = currentScenario && node.index === activeStageIndex;
-        const isDone = currentScenario && node.index <= activeStageIndex;
-        const color = isDone ? STATUS_COLORS[node.stage.status] : "#334155";
+        const isCurrent = currentScenario && i === activeStageIndex;
+        const isReached = currentScenario && i <= activeStageIndex;
+        const color = isReached ? STATUS_COLORS[stage.status] : "#334155";
 
         if (isCurrent) {
-          const pulse = 0.45 + 0.35 * Math.sin(now / 180);
+          const pulse = 0.4 + 0.35 * Math.sin(now / 220);
           ctx.save();
           ctx.strokeStyle = color;
           ctx.globalAlpha = pulse;
           ctx.lineWidth = 3;
-          drawRoundedRect(ctx, node.x - boxW / 2 - 6, node.y - boxH / 2 - 6, boxW + 12, boxH + 12, 14);
+          drawRoundedRect(ctx, bx - 4, by - 4, boxW + 8, boxH + 8, 11);
           ctx.stroke();
           ctx.restore();
         }
 
-        ctx.save();
-        ctx.fillStyle = isDone ? "rgba(15, 23, 32, 0.96)" : "rgba(15, 23, 32, 0.72)";
+        ctx.fillStyle = isReached ? "#111d27" : "rgba(12, 19, 26, 0.7)";
         ctx.strokeStyle = color;
-        ctx.lineWidth = isCurrent ? 2.2 : 1.4;
-        drawRoundedRect(ctx, node.x - boxW / 2, node.y - boxH / 2, boxW, boxH, 10);
+        ctx.lineWidth = isCurrent ? 2 : 1.2;
+        drawRoundedRect(ctx, bx, by, boxW, boxH, 8);
         ctx.fill();
         ctx.stroke();
 
-        // Step number + Node title
-        ctx.fillStyle = isDone ? "#f8fafc" : "#94a3b8";
+        ctx.fillStyle = isReached ? "#f8fafc" : "#94a3b8";
         ctx.font = "600 12px Inter, system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(`${node.index + 1}. ${node.stage.name}`, node.x, node.y - 10);
+        ctx.textAlign = "left";
+        drawTruncatedText(ctx, `${i + 1}. ${stage.name}`, bx + 10, by + 24, boxW - 20);
 
-        // Status pill inside node
-        const badgeText = currentScenario ? (isDone ? node.stage.status : "PENDING") : "IDLE";
-        ctx.fillStyle = isDone ? color : "#64748b";
-        ctx.font = "700 11px ui-monospace, monospace";
-        ctx.fillText(badgeText, node.x, node.y + 14);
-        ctx.restore();
+        ctx.fillStyle = isReached ? color : "#64748b";
+        ctx.font = "700 10px ui-monospace, monospace";
+        ctx.fillText(currentScenario ? (isReached ? stage.status : "PENDING") : "IDLE", bx + 10, by + 46);
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "400 11px Inter, system-ui, sans-serif";
+        drawTruncatedText(ctx, stage.detail, bx + 10, by + 70, boxW - 20);
       });
 
-      // Top HUD Banner inside canvas
-      ctx.save();
-      ctx.fillStyle = "rgba(15, 23, 32, 0.85)";
-      drawRoundedRect(ctx, 16, 14, width - 32, 34, 8);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(20, 184, 166, 0.25)";
+      // Live Risk/Trust progress bar strip inside ADCS Server
+      const barY = startY + 2 * (boxH + gapY) + 12;
+      ctx.fillStyle = "#0b131b";
+      ctx.strokeStyle = "rgba(51, 65, 85, 0.7)";
       ctx.lineWidth = 1;
+      drawRoundedRect(ctx, serverX + innerPad, barY, serverW - innerPad * 2, 82, 8);
+      ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "#e2e8f0";
-      ctx.font = "600 12px ui-monospace, monospace";
-      ctx.textAlign = "left";
-      const hudTitle = currentScenario
-        ? `SCENARIO ${activeIndex + 1}/${scenarios.length}: ${currentScenario.title.toUpperCase()}`
-        : "ADCS LIVE PIPELINE SIMULATOR — SELECT A SITUATION OR CLICK 'RUN FULL DEMO'";
-      ctx.fillText(hudTitle, 28, 35);
-
       if (currentScenario) {
-        const dec = currentScenario.metrics.decision;
-        ctx.textAlign = "right";
-        ctx.fillStyle =
-          dec === "ORIGINAL" ? "#2dd4bf" : dec === "MODIFIED" ? "#fbbf24" : "#fb7185";
-        ctx.fillText(`OUTCOME: ${dec}`, width - 28, 35);
+        const m = currentScenario.metrics;
+        const meters = [
+          { label: "Effective Risk", val: m.effective_risk, col: m.effective_risk >= 0.7 ? "#ef4444" : m.effective_risk >= 0.4 ? "#f59e0b" : "#2dd4bf" },
+          { label: "Isolation Forest", val: m.anomaly_score, col: m.anomaly_score >= 0.8 ? "#fb7185" : m.anomaly_score >= 0.5 ? "#f59e0b" : "#2dd4bf" },
+          { label: "User Trust", val: m.trust_score, col: m.trust_score >= 0.6 ? "#2dd4bf" : "#f59e0b" },
+        ];
+        const mWidth = (serverW - innerPad * 2 - 48) / 3;
+        meters.forEach((mt, idx) => {
+          const mx = serverX + innerPad + 14 + idx * (mWidth + 10);
+          ctx.fillStyle = "#94a3b8";
+          ctx.font = "600 11px Inter, system-ui, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(mt.label, mx, barY + 24);
+          ctx.fillStyle = mt.col;
+          ctx.font = "700 12px ui-monospace, monospace";
+          ctx.textAlign = "right";
+          ctx.fillText(mt.val.toFixed(2), mx + mWidth, barY + 24);
+
+          ctx.fillStyle = "#1e293b";
+          drawRoundedRect(ctx, mx, barY + 36, mWidth, 10, 5);
+          ctx.fill();
+          const fillW = Math.max(4, mWidth * Math.min(1, Math.max(0, mt.val)));
+          ctx.fillStyle = mt.col;
+          drawRoundedRect(ctx, mx, barY + 36, fillW, 10, 5);
+          ctx.fill();
+        });
+        ctx.textAlign = "left";
+        ctx.fillStyle = m.unblock_multiplier > 1.05 ? "#fbbf24" : "#94a3b8";
+        ctx.font = "600 11px ui-monospace, monospace";
+        ctx.fillText(
+          `Unblock Safety Multiplier: ${m.unblock_multiplier.toFixed(2)}x   •   Raw Risk: ${m.raw_risk.toFixed(2)}`,
+          serverX + innerPad + 14,
+          barY + 68,
+        );
+      } else {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "500 12px Inter, system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Real-time Risk, Isolation Forest & Trust telemetry will appear here", serverX + serverW / 2, barY + 46);
       }
       ctx.restore();
 
@@ -290,7 +510,7 @@ export function LiveSimulatorView() {
     <div className="space-y-6">
       <PageHeader
         title="Live Cyber Deception Simulator"
-        description="Real-engine interactive pipeline visualization across normal access, RBAC denial, context drift, Isolation Forest decoys, sandbox traps, and unblock safety scoring."
+        description="Computer-to-computer interactive visualization showing user actions outside and real ADCS defense engine processing inside."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -314,9 +534,9 @@ export function LiveSimulatorView() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
+                  onClick={() => setSpeed((s) => (s === 0.5 ? 1 : s === 1 ? 2 : 0.5))}
                 >
-                  {speed}x Speed
+                  {speed === 0.5 ? "0.5x Slow" : speed === 1 ? "1x Normal" : "2x Fast"}
                 </Button>
                 <Button
                   size="sm"
@@ -375,10 +595,10 @@ export function LiveSimulatorView() {
       </Card>
 
       {/* Main Canvas + Telemetry Split */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="p-4 lg:col-span-2">
-          <div className="overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)]">
-            <canvas ref={canvasRef} className="block h-[380px] w-full" />
+      <div className="grid gap-6 xl:grid-cols-4">
+        <Card className="p-4 xl:col-span-3">
+          <div className="overflow-x-auto rounded-lg border border-[color:var(--color-border-subtle)]">
+            <canvas ref={canvasRef} className="block h-[430px] w-full min-w-[760px]" />
           </div>
 
           {currentScenario && (
@@ -419,7 +639,7 @@ export function LiveSimulatorView() {
                       setIsPlaying(false);
                       setActiveStageIndex(idx);
                     }}
-                    className={`rounded border p-2 text-left text-xs transition-colors ${
+                    className={`rounded border p-2.5 text-left text-xs transition-colors ${
                       idx === activeStageIndex
                         ? "border-[color:var(--color-primary-500)] bg-[color:var(--color-primary-500)]/10"
                         : "border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-0)]/60"
@@ -436,7 +656,7 @@ export function LiveSimulatorView() {
                         {st.status}
                       </span>
                     </div>
-                    <p className="mt-1 truncate text-[11px] text-[color:var(--color-text-muted)]">
+                    <p className="mt-1 text-[11px] text-[color:var(--color-text-muted)]">
                       {st.detail}
                     </p>
                   </button>
@@ -456,7 +676,9 @@ export function LiveSimulatorView() {
           {!currentScenario ? (
             <div className="flex flex-1 flex-col items-center justify-center py-12 text-center text-xs text-[color:var(--color-text-muted)]">
               <Sparkles size={28} className="mb-3 text-[color:var(--color-primary-400)]/70" />
-              <p>Choose any situation above or click <strong>Run Full Demo</strong> to inspect real-time risk, Isolation Forest, trust, and deception outputs.</p>
+              <p>
+                Choose any situation above or click <strong>Run Full Demo</strong> to inspect real-time computer-to-computer risk, Isolation Forest, trust, and deception outputs.
+              </p>
             </div>
           ) : (
             <>
