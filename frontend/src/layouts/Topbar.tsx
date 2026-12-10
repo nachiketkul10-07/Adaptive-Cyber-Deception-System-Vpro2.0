@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, ChevronDown, LogOut, Menu, Play } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Play } from "lucide-react";
 import { Link } from "react-router-dom";
 import { HelpCircle, KeyRound, ShieldCheck, UserCheck } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
@@ -90,7 +90,17 @@ function ProfileMenu({ user }: { user: AuthenticatedIdentity }) {
   );
 }
 
-export function Topbar({ user, onOpenMobileNav }: { user: AuthenticatedIdentity; onOpenMobileNav: () => void }) {
+export function Topbar({
+  user,
+  onOpenMobileNav,
+  desktopSidebarOpen = true,
+  onToggleDesktopSidebar,
+}: {
+  user: AuthenticatedIdentity;
+  onOpenMobileNav: () => void;
+  desktopSidebarOpen?: boolean;
+  onToggleDesktopSidebar?: () => void;
+}) {
   const [demoOpen, setDemoOpen] = useState(false);
   const alertsPath = user.role === "ADMIN" ? "/admin/alerts" : "/analyst/alerts";
   return (
@@ -99,6 +109,18 @@ export function Topbar({ user, onOpenMobileNav }: { user: AuthenticatedIdentity;
         <button onClick={onOpenMobileNav} aria-label="Open navigation" className="text-[color:var(--color-text-secondary)] hover:text-[color:var(--color-text-primary)] lg:hidden">
           <Menu size={20} />
         </button>
+        {onToggleDesktopSidebar && (
+          <button
+            type="button"
+            onClick={onToggleDesktopSidebar}
+            aria-label={desktopSidebarOpen ? "Close sidebar" : "Open sidebar"}
+            title={desktopSidebarOpen ? "Collapse sidebar for full-screen view" : "Open sidebar navigation"}
+            className="hidden items-center gap-1.5 rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)] px-2.5 py-1.5 text-xs font-medium text-[color:var(--color-text-secondary)] transition-colors hover:border-[color:var(--color-border-accent)] hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text-primary)] lg:inline-flex"
+          >
+            {desktopSidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+            <span>{desktopSidebarOpen ? "Hide Menu" : "Show Menu"}</span>
+          </button>
+        )}
       </div>
 
       <div className="ml-auto flex items-center gap-3">

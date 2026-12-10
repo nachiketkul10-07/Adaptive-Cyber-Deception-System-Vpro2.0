@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { HelpCircle, LogOut, X } from "lucide-react";
+import { HelpCircle, LogOut, PanelLeftClose, X } from "lucide-react";
 import { ADCSBrand } from "@/components/brand/ADCSBrand";
 import { CyberText } from "@/components/ui/CyberText";
 import { navByRole } from "@/features/navigation/navConfig";
@@ -11,6 +11,8 @@ interface SidebarProps {
   role: AppRole;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  desktopOpen?: boolean;
+  onToggleDesktop?: () => void;
 }
 
 function NavList({ role, onNavigate }: { role: AppRole; onNavigate?: () => void }) {
@@ -72,19 +74,40 @@ function NavList({ role, onNavigate }: { role: AppRole; onNavigate?: () => void 
   );
 }
 
-export function Sidebar({ role, mobileOpen, onCloseMobile }: SidebarProps) {
+export function Sidebar({
+  role,
+  mobileOpen,
+  onCloseMobile,
+  desktopOpen = true,
+  onToggleDesktop,
+}: SidebarProps) {
   return (
     <>
-      <aside className="circuit-motif hidden w-64 shrink-0 flex-col border-r border-[color:var(--color-border-default)] bg-[color:var(--color-bg-raised)] lg:flex">
-        <div className="border-b border-[color:var(--color-border-subtle)] px-4 py-5">
-          <ADCSBrand variant="full" />
-          <div className="mt-3 flex items-center gap-2 rounded-md border border-[color:var(--color-border-accent)] bg-[color:var(--color-surface-1)]/80 px-2.5 py-1.5 text-[11px] font-mono text-[color:var(--color-primary-400)]">
-            <span className="cyber-pulse-dot h-2 w-2 rounded-full bg-[color:var(--color-primary-500)]" />
-            <span>ACTIVE SHIELD · {role}</span>
+      {desktopOpen && (
+        <aside className="circuit-motif hidden w-64 shrink-0 flex-col border-r border-[color:var(--color-border-default)] bg-[color:var(--color-bg-raised)] lg:flex">
+          <div className="border-b border-[color:var(--color-border-subtle)] px-4 py-5">
+            <div className="flex items-start justify-between gap-2">
+              <ADCSBrand variant="full" />
+              {onToggleDesktop && (
+                <button
+                  type="button"
+                  onClick={onToggleDesktop}
+                  aria-label="Close sidebar"
+                  title="Collapse sidebar for full-screen view"
+                  className="rounded-md p-1.5 text-[color:var(--color-text-muted)] transition-colors hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text-primary)]"
+                >
+                  <PanelLeftClose size={18} />
+                </button>
+              )}
+            </div>
+            <div className="mt-3 flex items-center gap-2 rounded-md border border-[color:var(--color-border-accent)] bg-[color:var(--color-surface-1)]/80 px-2.5 py-1.5 text-[11px] font-mono text-[color:var(--color-primary-400)]">
+              <span className="cyber-pulse-dot h-2 w-2 rounded-full bg-[color:var(--color-primary-500)]" />
+              <span>ACTIVE SHIELD · {role}</span>
+            </div>
           </div>
-        </div>
-        <NavList role={role} />
-      </aside>
+          <NavList role={role} />
+        </aside>
+      )}
 
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
