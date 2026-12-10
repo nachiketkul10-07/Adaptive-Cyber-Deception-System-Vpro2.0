@@ -19,7 +19,7 @@ from openpyxl import load_workbook
 from adcs.storage.cloud_storage import get_decoy_storage
 
 _LABELED_SENSITIVE_VALUE_RE = re.compile(
-    r"(?i)(password|credential|secret|token|ssn|salary|income|budget|revenue|balance|account|card|phone|email|address|private|confidential)"
+    r"(?i)(password|credential|secret|token|ssn|salary|income|compensation|payroll|pay|budget|revenue|balance|account|card|phone|email|address|private|confidential)"
     r"([ \t]*[:=][ \t]*)"
     r"(?:([^\s,;]+(?:,\d{2,4})+(?:\.\d+)?|[^\s,;]+))"
 )
@@ -441,17 +441,41 @@ class DeceptionEngine:
                 str(worksheet.cell(1, column).value or "")
                 for column in range(1, max_column + 1)
             ]
-            for row in worksheet.iter_rows(min_row=2):
-                for cell in row:
+            worksheet_rows = list(
+                worksheet.iter_rows(min_row=2, max_row=max_row, max_col=max_column)
+            )
+            original_rows = [
+                [cell.value for cell in row]
+                for row in worksheet_rows
+            ]
+            transformed_rows = [
+                list(original_row)
+                for original_row in original_rows
+            ]
+            for row_index, row in enumerate(worksheet_rows):
+                for column_index, cell in enumerate(row):
                     if cell.value is None:
                         continue
                     if isinstance(cell.value, str) and cell.value.startswith("="):
                         raise ValueError("XLSX formulas cannot be transformed safely.")
                     header = headers[cell.column - 1] if cell.column <= len(headers) else ""
                     if self._is_sensitive_field(header):
-                        cell.value = self._transform_field(header, cell.value, decoy)
+                        transformed_rows[row_index][column_index] = self._transform_field(
+                            header,
+                            cell.value,
+                            decoy,
+                        )
                     elif isinstance(cell.value, str):
-                        cell.value = self._transform_document_text(cell.value, decoy)
+                        transformed_rows[row_index][column_index] = self._transform_document_text(
+                            cell.value,
+                            decoy,
+                        )
+
+            if decoy:
+                self._apply_role_salary_order(headers, original_rows, transformed_rows)
+            for row_index, row in enumerate(worksheet_rows):
+                for column_index, cell in enumerate(row):
+                    cell.value = transformed_rows[row_index][column_index]
 
         # Remove source identity/content metadata that is not needed in the
         # transformed response.
@@ -528,11 +552,127 @@ class DeceptionEngine:
 
     @staticmethod
     def _is_sensitive_field(field_name):
-        return bool(re.search(
-            r"password|credential|secret|token|ssn|salary|income|budget|revenue|balance|account|card|email|phone|address|private|confidential",
-            str(field_name),
+        return bool(
+            re.search(
+                r"password|credential|secret|token|ssn|salary|income|budget|revenue|balance|account|card|email|phone|address|private|confidential",
+                str(field_name),
+                re.IGNORECASE,
+            )
+            or DeceptionEngine._is_salary_field_name(field_name)
+        )
+
+    @staticmethod
+    def _is_salary_field_name(field_name):
+        tokens = set(re.findall(r"[a-z0-9]+", str(field_name).casefold()))
+        return bool(tokens.intersection({"salary", "income", "compensation", "pay", "payroll"}))
+
+    @staticmethod
+    def _role_column_index(headers):
+        role_headers = {
+            "role",
+            "jobrole",
+            "jobtitle",
+            "position",
+            "positiontitle",
+            "designation",
+            "occupation",
+            "title",
+        }
+        for index, header in enumerate(headers):
+            normalized = re.sub(r"[^a-z0-9]", "", str(header).casefold())
+            if normalized in role_headers:
+                return index
+        return None
+
+    @staticmethod
+    def _salary_column_indices(headers):
+        return [
+            index
+            for index, header in enumerate(headers)
+            if DeceptionEngine._is_salary_field_name(header)
+        ]
+
+    @staticmethod
+    def _role_seniority(role):
+        match = re.search(
+            r"\b(?:sde|software(?:\s+development)?\s+engineer|engineer|developer)"
+            r"[\s-]*(?:level[\s-]*)?(?P<level>VIII|VII|VI|V|IV|III|II|I|[1-9])"
+            r"(?:st|nd|rd|th)?\b",
+            str(role),
             re.IGNORECASE,
-        ))
+        )
+        if match is None:
+            return None
+        level = match.group("level").upper()
+        if level.isdigit():
+            return int(level)
+        return {
+            "I": 1,
+            "II": 2,
+            "III": 3,
+            "IV": 4,
+            "V": 5,
+            "VI": 6,
+            "VII": 7,
+            "VIII": 8,
+        }[level]
+
+    @staticmethod
+    def _numeric_salary(value):
+        match = re.search(r"(\d[\d,]*(?:\.\d+)?)", str(value).strip())
+        if match is None:
+            return None
+        try:
+            return float(match.group(1).replace(",", ""))
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _format_salary_like(template, amount):
+        raw = str(template).strip()
+        match = re.search(r"\d[\d,]*(?:\.\d+)?", raw)
+        if match is None:
+            return str(amount)
+        original_number = match.group(0)
+        if "." in original_number:
+            decimals = len(original_number.rsplit(".", 1)[1])
+            formatted = f"{amount:,.{decimals}f}" if "," in original_number else f"{amount:.{decimals}f}"
+        else:
+            rounded = int(round(amount))
+            formatted = f"{rounded:,}" if "," in original_number else str(rounded)
+        return f"{raw[:match.start()]}{formatted}{raw[match.end():]}"
+
+    @classmethod
+    def _apply_role_salary_order(cls, headers, original_rows, transformed_rows):
+        role_index = cls._role_column_index(headers)
+        salary_indices = cls._salary_column_indices(headers)
+        if role_index is None or not salary_indices:
+            return
+
+        for salary_index in salary_indices:
+            entries = []
+            for row_index, original_row in enumerate(original_rows):
+                seniority = cls._role_seniority(original_row[role_index])
+                original_salary = cls._numeric_salary(original_row[salary_index])
+                transformed_salary = cls._numeric_salary(transformed_rows[row_index][salary_index])
+                if seniority is None or original_salary is None or transformed_salary is None:
+                    continue
+                entries.append((seniority, original_salary, row_index, transformed_salary))
+
+            entries.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+            previous_salary = None
+            for _, _, row_index, transformed_salary in entries:
+                original_value = original_rows[row_index][salary_index]
+                template = str(original_value)
+                has_decimal = "." in template
+                minimum_step = 0.01 if has_decimal else 100.0
+                if previous_salary is not None and transformed_salary <= previous_salary:
+                    transformed_salary = previous_salary + minimum_step
+                transformed_rows[row_index][salary_index] = cls._format_salary_like(
+                    original_value,
+                    transformed_salary,
+                )
+                previous_salary = cls._numeric_salary(transformed_rows[row_index][salary_index])
 
     def _transform_field(self, field_name, value, decoy):
         if not self._is_sensitive_field(field_name) or value in (None, ""):
@@ -548,7 +688,9 @@ class DeceptionEngine:
                 candidate = f"{alias}{suffix}@{domain}"
                 return candidate if candidate.casefold() != raw_str.casefold() else f"{alias}{suffix + 1}@{domain}"
             return f"{alias}{suffix}@corp-internal.net"
-        if any(part in key for part in ("salary", "income", "amount", "budget", "revenue", "balance")):
+        if self._is_salary_field_name(key) or any(
+            part in key for part in ("amount", "budget", "revenue", "balance")
+        ):
             numeric_match = re.search(r"(\d[\d,]*(?:\.\d+)?)", raw_str)
             if numeric_match:
                 base_val = float(numeric_match.group(1).replace(",", ""))
@@ -592,15 +734,25 @@ class DeceptionEngine:
             fieldnames = list(reader.fieldnames or [])
             rows = list(reader)
 
+        original_rows = [
+            [row.get(name) for name in fieldnames]
+            for row in rows
+        ]
+        transformed_rows = [
+            [
+                self._transform_field(name, value, decoy)
+                for name, value in zip(fieldnames, original_row)
+            ]
+            for original_row in original_rows
+        ]
+        if decoy:
+            self._apply_role_salary_order(fieldnames, original_rows, transformed_rows)
+
         with open(output_path, "w", encoding="utf-8", newline="") as destination:
             writer = csv.DictWriter(destination, fieldnames=fieldnames, dialect=dialect, extrasaction="ignore")
             writer.writeheader()
-            for row in rows:
-                transformed = {
-                    name: self._transform_field(name, row.get(name), decoy)
-                    for name in fieldnames
-                }
-                writer.writerow(transformed)
+            for transformed_row in transformed_rows:
+                writer.writerow(dict(zip(fieldnames, transformed_row)))
 
     def transform_docx_file(self, original_path, output_path, trace_id, decoy=False):
         from docx import Document
@@ -681,8 +833,32 @@ class DeceptionEngine:
     def _transform_docx_table(self, table, decoy, qn, visited_cells):
         if not table.rows:
             return
+        rows = list(table.rows)
         headers = [cell.text for cell in table.rows[0].cells]
-        for row_index, row in enumerate(table.rows):
+        body_rows = rows[1:]
+        original_rows = [
+            [cell.text for cell in row.cells]
+            for row in body_rows
+        ]
+        role_original_rows = [list(row) for row in original_rows]
+        transformed_rows = [list(row) for row in original_rows]
+        salary_indices = self._salary_column_indices(headers)
+        for row_index, row in enumerate(body_rows):
+            for salary_index in salary_indices:
+                cell = row.cells[salary_index]
+                if (
+                    cell._tc in visited_cells
+                    or len(cell.paragraphs) != 1
+                    or cell.tables
+                    or any(
+                        other._tc is cell._tc
+                        for column_index, other in enumerate(row.cells)
+                        if column_index != salary_index
+                    )
+                ):
+                    role_original_rows[row_index][salary_index] = None
+
+        for row_index, row in enumerate(rows):
             for index, cell in enumerate(row.cells):
                 cell_xml = cell._tc
                 if cell_xml in visited_cells:
@@ -698,12 +874,36 @@ class DeceptionEngine:
                             qn,
                             field_name=field_name,
                         )
+                    transformed_rows[row_index - 1][index] = cell.text
                 for nested_table in cell.tables:
                     self._transform_docx_table(nested_table, decoy, qn, visited_cells)
 
-    def _transform_docx_paragraph(self, paragraph, decoy, qn, field_name=None):
+        if decoy:
+            self._apply_role_salary_order(headers, role_original_rows, transformed_rows)
+            for row_index, row in enumerate(body_rows):
+                for salary_index in salary_indices:
+                    cell = row.cells[salary_index]
+                    replacement = transformed_rows[row_index][salary_index]
+                    if replacement != cell.text and len(cell.paragraphs) == 1 and not cell.tables:
+                        self._transform_docx_paragraph(
+                            cell.paragraphs[0],
+                            decoy,
+                            qn,
+                            replacement_value=replacement,
+                        )
+
+    def _transform_docx_paragraph(
+        self,
+        paragraph,
+        decoy,
+        qn,
+        field_name=None,
+        replacement_value=None,
+    ):
         original = paragraph.text
-        if field_name is not None:
+        if replacement_value is not None:
+            transformed = replacement_value
+        elif field_name is not None:
             transformed = self._transform_field(field_name, original, decoy)
         else:
             transformed = self._transform_document_text(original, decoy)

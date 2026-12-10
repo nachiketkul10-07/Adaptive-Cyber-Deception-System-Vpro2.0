@@ -60,6 +60,84 @@ def test_csv_transforms_preserve_columns_rows_and_add_distinct_trace(tmp_path):
     assert "ADCS_TRACE_ID" not in decoy_rows[0]
 
 
+@pytest.mark.parametrize("suffix", [".csv", ".xlsx", ".docx"])
+def test_decoys_preserve_role_and_salary_order(tmp_path, monkeypatch, suffix):
+    source = tmp_path / f"employees{suffix}"
+    rows = [
+        ("SDE I", 90000),
+        ("SDE I", 110000),
+        ("SDE II", 120000),
+        ("SDE III", 115000),
+    ]
+    if suffix == ".csv":
+        with source.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("Job Title", "Salary"))
+            writer.writerows(rows)
+    elif suffix == ".xlsx":
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.append(("Job Title", "Salary"))
+        for row in rows:
+            worksheet.append(row)
+        workbook.save(source)
+    else:
+        document = Document()
+        table = document.add_table(rows=1, cols=2)
+        table.rows[0].cells[0].text = "Job Title"
+        table.rows[0].cells[1].text = "Salary"
+        for role, salary in rows:
+            cells = table.add_row().cells
+            cells[0].text = role
+            cells[1].text = str(salary)
+        document.save(source)
+
+    decoy_salary_values = {
+        90000: "180000",
+        110000: "160000",
+        120000: "140000",
+        115000: "120000",
+    }
+    engine = DeceptionEngine(tmp_path / "generated")
+    monkeypatch.setattr(
+        engine,
+        "_transform_field",
+        lambda field, value, decoy: (
+            decoy_salary_values.get(int(value), value)
+            if field == "Salary" and value is not None
+            else value
+        ),
+    )
+
+    decoy, _ = engine.generate_decoy(source)
+    if suffix == ".csv":
+        with decoy.open(encoding="utf-8", newline="") as stream:
+            generated_rows = [
+                (row["Job Title"], int(row["Salary"]))
+                for row in csv.DictReader(stream)
+            ]
+    elif suffix == ".xlsx":
+        worksheet = load_workbook(decoy, data_only=True).active
+        generated_rows = [
+            (row[0], int(row[1]))
+            for row in worksheet.iter_rows(min_row=2, values_only=True)
+        ]
+    else:
+        document = Document(decoy)
+        generated_rows = [
+            (row.cells[0].text, int(row.cells[1].text))
+            for row in document.tables[0].rows[1:]
+        ]
+
+    salaries_by_role = {}
+    for role, salary in generated_rows:
+        salaries_by_role.setdefault(role, []).append(salary)
+
+    assert salaries_by_role["SDE I"][0] < salaries_by_role["SDE I"][1]
+    assert max(salaries_by_role["SDE I"]) < min(salaries_by_role["SDE II"])
+    assert max(salaries_by_role["SDE II"]) < min(salaries_by_role["SDE III"])
+
+
 def test_docx_transform_preserves_table_schema_and_masks_sensitive_cells(tmp_path):
     source = tmp_path / "report.docx"
     document = Document()
