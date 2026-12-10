@@ -222,3 +222,36 @@ def test_unblock_reason_safety_score_affects_future_risk(admin_context):
         headers=user_csrf,
     )
     assert access_resp.status_code == 200
+
+
+def test_live_simulation_endpoint_runs_all_and_single_scenarios(admin_context):
+    admin_client, _, _, admin_headers = admin_context
+    user_client, _, _, _, user_headers = _create_logged_in_user()
+
+    # Ordinary USER cannot run the admin/analyst simulator
+    denied = user_client.post("/simulation/run", json={"scenario_id": "ALL"}, headers=user_headers)
+    assert denied.status_code == 403
+
+    # Run all 7 scenarios
+    resp_all = admin_client.post("/simulation/run", json={"scenario_id": "ALL"}, headers=admin_headers)
+    assert resp_all.status_code == 200
+    body_all = resp_all.json()
+    assert body_all["count"] == 7
+    ids = [s["id"] for s in body_all["scenarios"]]
+    assert "normal_original" in ids
+    assert "sandbox_trap_autoblock" in ids
+    assert "unblock_safety_multiplier" in ids
+
+    # Run a single selected scenario
+    resp_one = admin_client.post(
+        "/simulation/run",
+        json={"scenario_id": "anomaly_decoy_sandbox"},
+        headers=admin_headers,
+    )
+    assert resp_one.status_code == 200
+    assert resp_one.json()["count"] == 1
+    assert resp_one.json()["scenarios"][0]["metrics"]["decision"] in {"DECOY", "MODIFIED"}
+
+    # Invalid scenario returns 422
+    resp_bad = admin_client.post("/simulation/run", json={"scenario_id": "nonexistent"}, headers=admin_headers)
+    assert resp_bad.status_code == 422

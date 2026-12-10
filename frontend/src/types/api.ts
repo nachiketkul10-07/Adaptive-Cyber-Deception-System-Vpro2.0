@@ -215,3 +215,37 @@ export interface FileAccessHeaders {
   responseMode: ResponseMode;
   traceId?: string;
 }
+
+export interface SimulationStage {
+  name: string;
+  status: "PASS" | "WARN" | "BLOCK" | "TRAP" | "SKIP";
+  detail: string;
+}
+
+export interface LiveSimulationScenario {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  user_context: {
+    username: string;
+    role: string;
+    department: string;
+    device: string;
+    location: string;
+    target_file: string;
+    file_sensitivity: number;
+    unblock_safety_score?: number;
+  };
+  stages: SimulationStage[];
+  metrics: {
+    raw_risk: number;
+    anomaly_score: number;
+    trust_score: number;
+    effective_risk: number;
+    unblock_multiplier: number;
+    decision: string;
+  };
+  preview: string;
+  summary: string;
+}

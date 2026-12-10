@@ -31,6 +31,7 @@ from adcs.feedback.feedback_engine import FeedbackEngine
 from adcs.storage.system_database import SystemDatabase
 from adcs.trust.trust_database import TrustDatabase
 from adcs.trust.trust_engine import TrustEngine
+from adcs.api.live_simulator import run_live_simulation
 from adcs.api.auth import (
     router as auth_router,
     ALLOWED_ORIGINS,
@@ -1963,6 +1964,22 @@ def get_stats(current_user: dict = Depends(require_analyst)):
             "manual_suspicious": suspicious_feedback_count
         }
     }
+
+
+class SimulationRunRequest(BaseModel):
+    scenario_id: str = "ALL"
+
+
+@app.post("/simulation/run")
+def run_simulation_route(
+    data: SimulationRunRequest | None = None,
+    current_user: dict = Depends(require_analyst),
+):
+    scenario_id = (data.scenario_id if data else "ALL") or "ALL"
+    try:
+        return run_live_simulation(scenario_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ============================================================

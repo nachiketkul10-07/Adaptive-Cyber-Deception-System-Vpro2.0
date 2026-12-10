@@ -10,6 +10,7 @@ import type {
   TrustRecord,
   FileAccessHeaders,
   AuditEntry,
+  LiveSimulationScenario,
   TraceRecord,
   SandboxActivityEntry,
   UserCreateInput,
@@ -106,6 +107,14 @@ export const sandboxApi = {
     apiRequest<{ count: number; activity: SandboxActivityEntry[] }>(
       `/sandbox/activity?limit=${limit}${username ? `&username=${encodeURIComponent(username)}` : ""}`,
     ),
+};
+
+export const simulationApi = {
+  run: (scenarioId = "ALL") =>
+    apiRequest<{ count: number; scenarios: LiveSimulationScenario[] }>("/simulation/run", {
+      method: "POST",
+      body: { scenario_id: scenarioId },
+    }),
 };
 
 export const settingsApi = {

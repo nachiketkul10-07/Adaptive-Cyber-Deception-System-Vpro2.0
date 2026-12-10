@@ -8,6 +8,7 @@ import {
   Fingerprint,
   Gauge,
   LayoutDashboard,
+  PlayCircle,
   ScrollText,
   Settings,
   ShieldAlert,
@@ -38,6 +39,7 @@ export const navByRole: Record<AppRole, NavItem[]> = {
     { label: "Alerts", path: "/analyst/alerts", icon: AlertTriangle },
     { label: "Deception / Trace", path: "/analyst/deception", icon: FileSearch },
     { label: "Analytics", path: "/analyst/analytics", icon: BarChart3 },
+    { label: "Live Simulator", path: "/analyst/simulator", icon: PlayCircle },
     { label: "Security", path: "/analyst/security", icon: ShieldCheck },
   ],
   ADMIN: [
@@ -50,6 +52,7 @@ export const navByRole: Record<AppRole, NavItem[]> = {
     { label: "Deception / Trace", path: "/admin/deception", icon: FileSearch },
     { label: "Audit Log", path: "/admin/audit", icon: ShieldAlert },
     { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
+    { label: "Live Simulator", path: "/admin/simulator", icon: PlayCircle },
     { label: "Settings", path: "/admin/settings", icon: Settings },
     { label: "Security", path: "/admin/security", icon: ShieldCheck },
   ],

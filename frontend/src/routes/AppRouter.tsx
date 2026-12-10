@@ -31,6 +31,7 @@ const AnalystAlertsPage = lazy(() => import("@/pages/analyst/AlertsPage"));
 const AnalystDeceptionPage = lazy(() => import("@/pages/analyst/DeceptionPage"));
 const AnalystAnalyticsPage = lazy(() => import("@/pages/analyst/AnalyticsPage"));
 const AnalystSecurityPage = lazy(() => import("@/pages/analyst/SecurityPage"));
+const SimulatorPage = lazy(() => import("@/pages/shared/SimulatorPage"));
 
 const AdminDashboardPage = lazy(() => import("@/pages/admin/DashboardPage"));
 const AdminUsersPage = lazy(() => import("@/pages/admin/UsersPage"));
@@ -106,6 +107,7 @@ export function AppRouter() {
         <Route path="alerts" element={<Page><AnalystAlertsPage /></Page>} />
         <Route path="deception" element={<Page><AnalystDeceptionPage /></Page>} />
         <Route path="analytics" element={<Page><AnalystAnalyticsPage /></Page>} />
+        <Route path="simulator" element={<Page><SimulatorPage /></Page>} />
         <Route path="security" element={<Page><AnalystSecurityPage /></Page>} />
       </Route>
 
@@ -128,6 +130,7 @@ export function AppRouter() {
         <Route path="deception" element={<Page><AdminDeceptionPage /></Page>} />
         <Route path="audit" element={<Page><AuditLogPage /></Page>} />
         <Route path="analytics" element={<Page><AdminAnalyticsPage /></Page>} />
+        <Route path="simulator" element={<Page><SimulatorPage /></Page>} />
         <Route path="settings" element={<Page><SettingsPage /></Page>} />
         <Route path="security" element={<Page><AdminSecurityPage /></Page>} />
       </Route>
