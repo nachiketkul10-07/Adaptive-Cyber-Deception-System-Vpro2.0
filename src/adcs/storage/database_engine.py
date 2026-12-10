@@ -182,3 +182,24 @@ class DatabaseEngine:
             yield conn
         finally:
             conn.close()
+
+    def get_sqlalchemy_url(self, async_driver: bool = False) -> str:
+        """Returns a SQLAlchemy-compatible URL for SQLite, PostgreSQL (psycopg2), or asyncpg."""
+        if self.is_sqlite:
+            driver = "sqlite+aiosqlite" if async_driver else "sqlite"
+            return f"{driver}:///{self.sqlite_path}"
+        base = self.raw_target
+        if base.startswith("postgres://"):
+            base = "postgresql://" + base[len("postgres://"):]
+        if async_driver:
+            return base.replace("postgresql://", "postgresql+asyncpg://", 1)
+        return base
+
+    def create_sqlalchemy_engine(self, async_driver: bool = False) -> Any:
+        """Creates a SQLAlchemy sync or async engine when SQLAlchemy is installed."""
+        url = self.get_sqlalchemy_url(async_driver=async_driver)
+        if async_driver:
+            from sqlalchemy.ext.asyncio import create_async_engine
+            return create_async_engine(url, pool_pre_ping=True)
+        from sqlalchemy import create_engine
+        return create_engine(url, pool_pre_ping=True)

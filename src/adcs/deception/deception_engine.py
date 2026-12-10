@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from openpyxl import load_workbook
+from adcs.storage.cloud_storage import get_decoy_storage
 
 _LABELED_SENSITIVE_VALUE_RE = re.compile(
     r"(?i)(password|credential|secret|token|ssn|salary|income|budget|revenue|balance|account|card|phone|email|address|private|confidential)"
@@ -28,7 +29,8 @@ class DeceptionEngine:
 
     def __init__(
         self,
-        decoy_folder=None
+        decoy_folder=None,
+        storage=None,
     ):
         if decoy_folder is None:
             decoy_folder = tempfile.gettempdir()
@@ -41,6 +43,7 @@ class DeceptionEngine:
             parents=True,
             exist_ok=True
         )
+        self.storage = storage
 
 
     # ========================================================
@@ -138,6 +141,7 @@ class DeceptionEngine:
             raise
 
 
+        self._sync_to_cloud_storage(output_path)
         return output_path, trace_id
 
 
@@ -182,7 +186,19 @@ class DeceptionEngine:
             raise
 
 
+        self._sync_to_cloud_storage(output_path)
         return output_path, trace_id
+
+    def _sync_to_cloud_storage(self, output_path: Path) -> str | None:
+        """Replicate generated artifacts to S3/GCS when distributed storage is configured."""
+        storage = self.storage
+        if storage is None:
+            import os
+            if os.environ.get("ADCS_STORAGE_BACKEND", "local").strip().lower() in {"s3", "gcs"}:
+                storage = get_decoy_storage(self.decoy_folder)
+        if storage is not None and output_path.exists():
+            return storage.store_file(output_path, output_path.name)
+        return None
 
 
     # ========================================================

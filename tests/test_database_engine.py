@@ -64,3 +64,9 @@ def test_database_engine_sql_adaptation():
     query = "SELECT * FROM users WHERE id = ? AND name = ?"
     adapted_query = conn.adapt_sql(query)
     assert adapted_query == "SELECT * FROM users WHERE id = %s AND name = %s"
+
+
+def test_database_engine_sqlalchemy_urls():
+    pg_engine = DatabaseEngine("postgres://adcs:secret@db.internal:5432/adcs")
+    assert pg_engine.get_sqlalchemy_url(async_driver=False) == "postgresql://adcs:secret@db.internal:5432/adcs"
+    assert pg_engine.get_sqlalchemy_url(async_driver=True) == "postgresql+asyncpg://adcs:secret@db.internal:5432/adcs"
