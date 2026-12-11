@@ -181,6 +181,33 @@ class SystemDatabase:
             )
         """)
 
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS file_access_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                request_uuid TEXT UNIQUE NOT NULL,
+                username TEXT NOT NULL,
+                user_department TEXT,
+                filename TEXT NOT NULL,
+                file_department TEXT,
+                cross_department INTEGER DEFAULT 0,
+                device TEXT,
+                status TEXT NOT NULL,
+                approval_timeout_seconds INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                resolved_at TEXT,
+                resolved_by TEXT,
+                admin_note TEXT,
+                risk_score REAL,
+                effective_risk REAL,
+                trust_score REAL,
+                response_mode TEXT,
+                trace_id TEXT,
+                generated_path TEXT,
+                downloaded INTEGER DEFAULT 0
+            )
+        """)
+
         connection.commit()
 
         connection.close()
@@ -919,3 +946,218 @@ class SystemDatabase:
             {"audit_id": row[0], "timestamp": row[1], "actor": row[2], "detail": row[3]}
             for row in rows
         ]
+
+    # ========================================================
+    # TIMED FILE ACCESS APPROVAL REQUESTS
+    # ========================================================
+
+    @staticmethod
+    def _row_to_file_request(row) -> dict:
+        return {
+            "id": row[0],
+            "request_uuid": row[1],
+            "username": row[2],
+            "user_department": row[3],
+            "filename": row[4],
+            "file_department": row[5],
+            "cross_department": bool(row[6]),
+            "device": row[7],
+            "status": row[8],
+            "approval_timeout_seconds": int(row[9]),
+            "created_at": row[10],
+            "expires_at": row[11],
+            "resolved_at": row[12],
+            "resolved_by": row[13],
+            "admin_note": row[14],
+            "risk_score": row[15],
+            "effective_risk": row[16],
+            "trust_score": row[17],
+            "response_mode": row[18],
+            "trace_id": row[19],
+            "generated_path": row[20],
+            "downloaded": bool(row[21]),
+        }
+
+    def create_file_access_request(
+        self,
+        *,
+        request_uuid: str,
+        username: str,
+        user_department: str,
+        filename: str,
+        file_department: str,
+        cross_department: bool,
+        device: str,
+        approval_timeout_seconds: int,
+        created_at: str,
+        expires_at: str,
+        risk_score: float,
+        effective_risk: float,
+        trust_score: float,
+    ) -> dict:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute(
+                """
+                INSERT INTO file_access_requests (
+                    request_uuid, username, user_department, filename, file_department,
+                    cross_department, device, status, approval_timeout_seconds,
+                    created_at, expires_at, risk_score, effective_risk, trust_score
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_ADMIN', ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    request_uuid,
+                    username,
+                    user_department,
+                    filename,
+                    file_department,
+                    1 if cross_department else 0,
+                    device,
+                    int(approval_timeout_seconds),
+                    created_at,
+                    expires_at,
+                    float(risk_score),
+                    float(effective_risk),
+                    float(trust_score),
+                ),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return self.get_file_access_request(request_uuid)
+
+    def get_file_access_request(self, request_uuid: str) -> dict | None:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            row = connection.execute(
+                """
+                SELECT id, request_uuid, username, user_department, filename, file_department,
+                       cross_department, device, status, approval_timeout_seconds,
+                       created_at, expires_at, resolved_at, resolved_by, admin_note,
+                       risk_score, effective_risk, trust_score, response_mode,
+                       trace_id, generated_path, downloaded
+                FROM file_access_requests
+                WHERE request_uuid = ?
+                """,
+                (request_uuid,),
+            ).fetchone()
+            return self._row_to_file_request(row) if row else None
+        finally:
+            connection.close()
+
+    def list_pending_file_access_requests(self) -> list[dict]:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            rows = connection.execute(
+                """
+                SELECT id, request_uuid, username, user_department, filename, file_department,
+                       cross_department, device, status, approval_timeout_seconds,
+                       created_at, expires_at, resolved_at, resolved_by, admin_note,
+                       risk_score, effective_risk, trust_score, response_mode,
+                       trace_id, generated_path, downloaded
+                FROM file_access_requests
+                WHERE status = 'PENDING_ADMIN'
+                ORDER BY id DESC
+                """
+            ).fetchall()
+            return [self._row_to_file_request(r) for r in rows]
+        finally:
+            connection.close()
+
+    def list_user_file_access_requests(self, username: str, limit: int = 25) -> list[dict]:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            rows = connection.execute(
+                """
+                SELECT id, request_uuid, username, user_department, filename, file_department,
+                       cross_department, device, status, approval_timeout_seconds,
+                       created_at, expires_at, resolved_at, resolved_by, admin_note,
+                       risk_score, effective_risk, trust_score, response_mode,
+                       trace_id, generated_path, downloaded
+                FROM file_access_requests
+                WHERE username = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (username, limit),
+            ).fetchall()
+            return [self._row_to_file_request(r) for r in rows]
+        finally:
+            connection.close()
+
+    def count_user_modified_requests(self, username: str, cross_department_only: bool = False) -> int:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            if cross_department_only:
+                row = connection.execute(
+                    """
+                    SELECT COUNT(*) FROM file_access_requests
+                    WHERE username = ? AND cross_department = 1 AND response_mode = 'MODIFIED'
+                    """,
+                    (username,),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    """
+                    SELECT COUNT(*) FROM file_access_requests
+                    WHERE username = ? AND response_mode = 'MODIFIED'
+                    """,
+                    (username,),
+                ).fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            connection.close()
+
+    def resolve_file_access_request(
+        self,
+        request_uuid: str,
+        *,
+        status: str,
+        resolved_by: str,
+        response_mode: str,
+        admin_note: str | None = None,
+        trace_id: str | None = None,
+        generated_path: str | None = None,
+    ) -> dict | None:
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute(
+                """
+                UPDATE file_access_requests
+                SET status = ?,
+                    resolved_at = ?,
+                    resolved_by = ?,
+                    admin_note = ?,
+                    response_mode = ?,
+                    trace_id = ?,
+                    generated_path = ?
+                WHERE request_uuid = ?
+                """,
+                (
+                    status,
+                    now,
+                    resolved_by,
+                    admin_note,
+                    response_mode,
+                    trace_id,
+                    generated_path,
+                    request_uuid,
+                ),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return self.get_file_access_request(request_uuid)
+
+    def mark_file_access_request_downloaded(self, request_uuid: str) -> None:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute(
+                "UPDATE file_access_requests SET downloaded = 1 WHERE request_uuid = ?",
+                (request_uuid,),
+            )
+            connection.commit()
+        finally:
+            connection.close()

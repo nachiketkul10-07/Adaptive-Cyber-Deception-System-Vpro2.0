@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { Clock, Download, Send } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SearchInput, Pagination } from "@/components/ui/SearchInput";
@@ -7,25 +7,36 @@ import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useFiles } from "@/features/files/useFiles";
-import { useFileAccessRequest } from "@/features/files/useFileAccessRequest";
+import { formatCountdown, useTimedFileRequests } from "@/features/files/useFileAccessRequest";
 import { useAuth } from "@/app/AuthContext";
 import { useClientTable } from "@/lib/useClientTable";
 import { ApiError } from "@/lib/apiError";
-import type { ProtectedFile } from "@/types/api";
+import type { ProtectedFile, TimedFileRequest } from "@/types/api";
 
 // Note: normal users are not shown sensitivity, risk, or trust values —
-// only what they need to decide which file to request.
+// only what they need to request access, track the approval timer, and download once ready.
 export function MyFilesView() {
   const { data, isLoading, isError, error, refetch } = useFiles();
   const { refresh } = useAuth();
-  const request = useFileAccessRequest();
+  const { requests, requestAccess, downloadResolved } = useTimedFileRequests();
   const [feedback, setFeedback] = useState<{ file: string; ok: boolean; message: string } | null>(null);
+
+  const latestByFile = new Map<string, TimedFileRequest>();
+  for (const r of requests) {
+    if (!latestByFile.has(r.filename)) {
+      latestByFile.set(r.filename, r);
+    }
+  }
 
   async function handleRequest(file: ProtectedFile) {
     setFeedback(null);
     try {
-      await request.mutateAsync(file.filename);
-      setFeedback({ file: file.filename, ok: true, message: "Request processed. Check your downloads." });
+      const created = await requestAccess.mutateAsync(file.filename);
+      setFeedback({
+        file: file.filename,
+        ok: true,
+        message: `Access request submitted (${created.request_uuid}). Waiting for administrator approval (${formatCountdown(created.remaining_seconds)}).`,
+      });
     } catch (err) {
       if (err instanceof ApiError && err.status === 403 && err.message.toLowerCase().includes("blocked")) {
         setFeedback({ file: file.filename, ok: false, message: err.message });
@@ -36,18 +47,67 @@ export function MyFilesView() {
     }
   }
 
+  async function handleDownload(req: TimedFileRequest) {
+    setFeedback(null);
+    try {
+      await downloadResolved.mutateAsync({ uuid: req.request_uuid, filename: req.filename });
+      setFeedback({ file: req.filename, ok: true, message: "File downloaded." });
+    } catch (err) {
+      setFeedback({ file: req.filename, ok: false, message: err instanceof ApiError ? err.message : "Download failed." });
+    }
+  }
+
   const columns: Column<ProtectedFile>[] = [
     { key: "filename", header: "File name", render: (r) => r.filename },
     { key: "type", header: "Type", render: (r) => <Chip>{r.file_type}</Chip> },
     { key: "department", header: "Department", render: (r) => r.owner_department },
     {
       key: "action",
-      header: "",
-      render: (r) => (
-        <Button size="sm" variant="secondary" disabled={request.isPending} onClick={() => void handleRequest(r)}>
-          <Download size={14} /> Request access
-        </Button>
-      ),
+      header: "Access Status",
+      render: (r) => {
+        const activeReq = latestByFile.get(r.filename);
+        if (activeReq?.status === "PENDING_ADMIN") {
+          return (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-mono text-xs text-amber-300">
+                <Clock size={12} /> Awaiting Admin ({formatCountdown(activeReq.remaining_seconds)})
+              </span>
+            </div>
+          );
+        }
+        if (activeReq && (activeReq.status === "APPROVED" || activeReq.status === "TIMED_OUT_RESOLVED") && !activeReq.downloaded) {
+          return (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={downloadResolved.isPending}
+                onClick={() => void handleDownload(activeReq)}
+              >
+                <Download size={14} /> Download File
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={requestAccess.isPending}
+                onClick={() => void handleRequest(r)}
+              >
+                <Send size={13} /> New Request
+              </Button>
+            </div>
+          );
+        }
+        return (
+          <div className="flex items-center gap-2">
+            {activeReq?.status === "DENIED" && (
+              <span className="text-xs font-medium text-red-400">Denied</span>
+            )}
+            <Button size="sm" variant="secondary" disabled={requestAccess.isPending} onClick={() => void handleRequest(r)}>
+              <Send size={14} /> Request access
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -60,8 +120,11 @@ export function MyFilesView() {
 
   return (
     <Card className="p-4 sm:p-5">
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SearchInput value={table.query} onChange={table.setQuery} placeholder="Search files…" />
+        <span className="text-xs text-[color:var(--color-text-muted)]">
+          Requests enter an administrator approval timer before download becomes available.
+        </span>
       </div>
       {feedback && (
         <p className={`mb-3 text-sm ${feedback.ok ? "text-[color:var(--color-success-400)]" : "text-[color:var(--color-critical-400)]"}`}>

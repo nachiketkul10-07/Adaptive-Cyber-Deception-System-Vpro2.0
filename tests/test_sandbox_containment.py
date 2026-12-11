@@ -255,3 +255,86 @@ def test_live_simulation_endpoint_runs_all_and_single_scenarios(admin_context):
     # Invalid scenario returns 422
     resp_bad = admin_client.post("/simulation/run", json={"scenario_id": "nonexistent"}, headers=admin_headers)
     assert resp_bad.status_code == 422
+
+
+def test_timed_approval_cross_dept_high_risk_and_invisible_metadata_trace(admin_context):
+    import base64
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    admin_client, _, _, admin_headers = admin_context
+    user_client, _, username, _, user_headers = _create_logged_in_user()  # Finance dept
+
+    # Create a Security-department file (cross-department for Finance user)
+    originals_dir = Path(os.environ["ADCS_ORIGINALS_PATH"])
+    filename = f"security_audit_{uuid.uuid4().hex[:6]}.txt"
+    original_text = "Security Memo\nSalary: $120,000\nSecret: prod_secret_991\n"
+    (originals_dir / filename).write_text(original_text, encoding="utf-8")
+    system_database.add_file(
+        filename=filename,
+        owner_department="Security",
+        sensitivity=0.80,
+        file_type="txt",
+        access_scope="ALL",
+    )
+
+    # 1. User requests file access -> starts timer (PENDING_ADMIN), cannot download yet
+    req_resp = user_client.post("/file-requests", json={"filename": filename}, headers=user_headers)
+    assert req_resp.status_code == 200
+    req_data = req_resp.json()
+    assert req_data["status"] == "PENDING_ADMIN"
+    assert req_data["cross_department"] is True
+    req_uuid = req_data["request_uuid"]
+
+    dl_pending = user_client.get(f"/file-requests/{req_uuid}/download")
+    assert dl_pending.status_code == 409
+
+    # Admin sees it in pending queue with high risk score (>= 0.85)
+    pending_list = admin_client.get("/file-requests/pending").json()["requests"]
+    match = next(r for r in pending_list if r["request_uuid"] == req_uuid)
+    assert match["effective_risk"] >= 0.85
+
+    # 2. Simulate admin unavailable (timer expired) for 1st and 2nd requests -> MODIFIED with invisible trace
+    for attempt in (1, 2):
+        if attempt == 2:
+            req_resp = user_client.post("/file-requests", json={"filename": filename}, headers=user_headers)
+            assert req_resp.status_code == 200
+            req_uuid = req_resp.json()["request_uuid"]
+
+        past_iso = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+        conn = sqlite3.connect(system_database.database_path)
+        conn.execute("UPDATE file_access_requests SET expires_at = ? WHERE request_uuid = ?", (past_iso, req_uuid))
+        conn.commit()
+        conn.close()
+
+        dl_resp = user_client.get(f"/file-requests/{req_uuid}/download")
+        assert dl_resp.status_code == 200
+        downloaded_bytes = dl_resp.content
+        decoded_text = downloaded_bytes.decode("utf-8")
+        # No visible ADCS- trace string inside the file
+        assert "ADCS-" not in decoded_text
+        # Original sensitive values were modified without visible watermarks
+        assert "$120,000" not in decoded_text
+        assert "prod_secret_991" not in decoded_text
+
+        # Invisible trace ID can be extracted and matched by Analyst/Admin
+        check_resp = admin_client.post(
+            "/trace/check-file",
+            json={"filename": filename, "content_base64": base64.b64encode(downloaded_bytes).decode("ascii")},
+            headers=admin_headers,
+        )
+        assert check_resp.status_code == 200
+        assert check_resp.json()["detected"] is True
+        assert check_resp.json()["alerts"][0]["username"] == username
+
+    # 3. 3rd cross-department timeout escalates to DECOY
+    req3 = user_client.post("/file-requests", json={"filename": filename}, headers=user_headers).json()["request_uuid"]
+    past_iso = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+    conn = sqlite3.connect(system_database.database_path)
+    conn.execute("UPDATE file_access_requests SET expires_at = ? WHERE request_uuid = ?", (past_iso, req3))
+    conn.commit()
+    conn.close()
+
+    status3 = admin_client.get(f"/file-requests/{req3}").json()
+    assert status3["status"] == "TIMED_OUT_RESOLVED"
+    assert status3["response_mode"] == "DECOY"

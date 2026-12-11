@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Info, ShieldAlert } from "lucide-react";
-import { sandboxApi } from "@/api/endpoints";
+import { FileSearch, Info, ShieldAlert } from "lucide-react";
+import { sandboxApi, traceApi } from "@/api/endpoints";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SearchInput, Pagination } from "@/components/ui/SearchInput";
@@ -24,6 +24,29 @@ export function DeceptionView() {
     refetchInterval: 10_000,
   });
   const [selected, setSelected] = useState<SecurityAlert | null>(null);
+  const [traceCheckResult, setTraceCheckResult] = useState<string | null>(null);
+
+  async function handleInspectLeakedFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setTraceCheckResult("Scanning file metadata & invisible trace markers…");
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      const res = await traceApi.checkFile(file.name, btoa(binary));
+      if (res.detected && res.alerts?.length) {
+        const hit = res.alerts[0] as unknown as { trace_id: string; username: string; original_filename: string; response_mode?: string };
+        setTraceCheckResult(`MATCH FOUND: Trace ${hit.trace_id} → User "${hit.username}" (File: ${hit.original_filename}, Mode: ${hit.response_mode ?? "TRACED"})`);
+      } else {
+        setTraceCheckResult(res.message ?? "No registered ADCS trace ID found in this file.");
+      }
+    } catch (err) {
+      setTraceCheckResult(err instanceof ApiError ? err.message : "Failed to inspect file.");
+    }
+  }
   const table = useClientTable(data?.alerts ?? [], (row, q) => row.trace_id.toLowerCase().includes(q) || row.username.toLowerCase().includes(q));
   const sandboxTable = useClientTable(
     sandboxQuery.data?.activity ?? [],
@@ -78,14 +101,26 @@ export function DeceptionView() {
         </p>
       </Card>
 
-      <div className="flex gap-2">
-        <Button size="sm" variant={tab === "traces" ? "primary" : "secondary"} onClick={() => setTab("traces")}>
-          Deception Traces ({data?.alerts.length ?? 0})
-        </Button>
-        <Button size="sm" variant={tab === "sandbox" ? "primary" : "secondary"} onClick={() => setTab("sandbox")}>
-          <ShieldAlert size={14} /> Controlled Sandbox Activity ({sandboxQuery.data?.activity.length ?? 0})
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-2">
+          <Button size="sm" variant={tab === "traces" ? "primary" : "secondary"} onClick={() => setTab("traces")}>
+            Deception Traces ({data?.alerts.length ?? 0})
+          </Button>
+          <Button size="sm" variant={tab === "sandbox" ? "primary" : "secondary"} onClick={() => setTab("sandbox")}>
+            <ShieldAlert size={14} /> Controlled Sandbox Activity ({sandboxQuery.data?.activity.length ?? 0})
+          </Button>
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color:var(--color-primary-500)]/40 bg-[color:var(--color-primary-500)]/10 px-3 py-1.5 text-xs font-semibold text-[color:var(--color-primary-400)] hover:bg-[color:var(--color-primary-500)]/20">
+          <FileSearch size={14} />
+          <span>Inspect Leaked File (Metadata Trace)</span>
+          <input type="file" className="hidden" onChange={(e) => void handleInspectLeakedFile(e)} />
+        </label>
       </div>
+      {traceCheckResult && (
+        <Card className="border-[color:var(--color-border-accent)] bg-[color:var(--color-surface-1)] p-3 text-xs font-mono text-teal-300">
+          {traceCheckResult}
+        </Card>
+      )}
 
       {tab === "traces" ? (
         <Card className="p-4 sm:p-5">

@@ -4,7 +4,7 @@ import secrets
 import sqlite3
 import os
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -419,6 +419,20 @@ UNBLOCK_REASON_PROFILES: dict[str, dict[str, float | str]] = {
 class UnblockUserRequest(BaseModel):
     category: str = "VERIFIED_FALSE_POSITIVE"
     reason: str = ""
+
+
+class TimedFileAccessCreateRequest(BaseModel):
+    filename: str
+    device: str = "Web Browser (ADCS Frontend)"
+
+
+class FileRequestDecisionBody(BaseModel):
+    note: str | None = None
+
+
+class TraceFileCheckRequest(BaseModel):
+    filename: str
+    content_base64: str
 
 
 # ============================================================
@@ -1517,6 +1531,39 @@ def get_traces(current_user: dict = Depends(require_analyst)):
 # TRACE CHECK
 # ============================================================
 
+@app.post("/trace/check-file")
+def check_trace_file(
+    request: TraceFileCheckRequest,
+    current_user: dict = Depends(require_analyst),
+):
+    import base64
+    try:
+        raw_bytes = base64.b64decode(request.content_base64, validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="Invalid base64 file content.") from exc
+
+    trace_ids = DeceptionEngine.extract_trace_ids_from_bytes(request.filename, raw_bytes)
+    if not trace_ids:
+        return {"detected": False, "message": "No registered ADCS trace ID detected in file metadata or content."}
+
+    matched_alerts = []
+    for tid in trace_ids:
+        res = trace_monitor.check_text(tid)
+        if res:
+            rec = res[0]["record"]
+            matched_alerts.append({
+                "trace_id": tid,
+                "username": rec.get("username"),
+                "original_filename": rec.get("original_filename"),
+                "generated_filename": rec.get("generated_filename"),
+                "response_mode": rec.get("response_mode"),
+                "status": rec.get("status"),
+            })
+    if not matched_alerts:
+        return {"detected": False, "message": "No registered ADCS trace ID detected in file metadata or content."}
+    return {"detected": True, "alerts": matched_alerts}
+
+
 @app.post("/trace/check")
 def check_trace(
     request: TraceCheckRequest,
@@ -1968,6 +2015,378 @@ def get_stats(current_user: dict = Depends(require_analyst)):
 
 class SimulationRunRequest(BaseModel):
     scenario_id: str = "ALL"
+
+
+def _load_approval_timeout_seconds() -> int:
+    try:
+        settings = system_database.get_settings()
+        raw = settings.get("approval_timeout_seconds", {}).get("value", "120")
+        val = int(float(raw))
+        return max(10, min(3600, val))
+    except Exception:
+        return 120
+
+
+def _compute_remaining_seconds(expires_at_iso: str) -> int:
+    try:
+        exp = datetime.fromisoformat(expires_at_iso.replace("Z", "+00:00"))
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        return max(0, int((exp - now).total_seconds()))
+    except Exception:
+        return 0
+
+
+def _serialize_file_request(row: dict, include_internal: bool = False) -> dict:
+    payload = {
+        "request_uuid": row["request_uuid"],
+        "username": row["username"],
+        "user_department": row["user_department"],
+        "filename": row["filename"],
+        "file_department": row["file_department"],
+        "cross_department": row["cross_department"],
+        "status": row["status"],
+        "approval_timeout_seconds": row["approval_timeout_seconds"],
+        "created_at": row["created_at"],
+        "expires_at": row["expires_at"],
+        "remaining_seconds": _compute_remaining_seconds(row["expires_at"]) if row["status"] == "PENDING_ADMIN" else 0,
+        "resolved_at": row["resolved_at"],
+        "resolved_by": row["resolved_by"],
+        "admin_note": row["admin_note"],
+        "downloaded": row["downloaded"],
+    }
+    if include_internal:
+        payload.update({
+            "risk_score": row["risk_score"],
+            "effective_risk": row["effective_risk"],
+            "trust_score": row["trust_score"],
+            "response_mode": row["response_mode"],
+            "trace_id": row["trace_id"],
+        })
+    return payload
+
+
+def _resolve_file_request_if_expired(row: dict) -> dict:
+    if row["status"] != "PENDING_ADMIN":
+        return row
+    if _compute_remaining_seconds(row["expires_at"]) > 0:
+        return row
+
+    username = row["username"]
+    filename = row["filename"]
+    resource = system_database.get_file_by_filename(filename)
+    file_path = Path(interceptor.validate_file(filename)) if resource else None
+
+    effective_risk = float(row["effective_risk"] or 0.0)
+    risk_score = float(row["risk_score"] or 0.0)
+    trust_score = float(row["trust_score"] or 0.8)
+    cross_dept = bool(row["cross_department"])
+
+    thresholds = _load_decision_thresholds()
+    moderate_thresh = float(thresholds.get("risk_threshold_moderate", 0.40))
+
+    if cross_dept or effective_risk >= moderate_thresh:
+        prior_modified = system_database.count_user_modified_requests(
+            username, cross_department_only=cross_dept
+        )
+        if prior_modified < 2:
+            response_mode = "MODIFIED"
+        else:
+            response_mode = "DECOY"
+    else:
+        response_mode = "ORIGINAL"
+
+    trace_id = None
+    generated_path = None
+    if file_path is not None and file_path.is_file():
+        if response_mode == "MODIFIED":
+            out_path, trace_id = deception_engine.generate_modified_file(str(file_path))
+            generated_path = str(out_path)
+        elif response_mode == "DECOY":
+            out_path, trace_id = deception_engine.generate_decoy(str(file_path))
+            generated_path = str(out_path)
+            system_database.set_user_sandboxed(username)
+        else:
+            generated_path = str(file_path)
+
+    if trace_id:
+        trace_database.save_trace(
+            trace_id,
+            username,
+            filename,
+            Path(generated_path).name if generated_path else filename,
+            response_mode,
+        )
+        if response_mode in {"MODIFIED", "DECOY"}:
+            alert_database.create_alert(
+                alert_type="CROSS_DEPT_TIMEOUT_DECEPTION" if cross_dept else f"TIMEOUT_{response_mode}_ISSUED",
+                trace_id=trace_id,
+                username=username,
+                original_filename=filename,
+                generated_filename=Path(generated_path).name if generated_path else filename,
+                severity="HIGH" if response_mode == "DECOY" or cross_dept else "MEDIUM",
+            )
+
+    behavior_database.save_event(
+        AccessEvent(
+            username=username,
+            device=row["device"] or "Web Browser",
+            filename=filename,
+            timestamp=datetime.now(timezone.utc),
+            risk_score=risk_score,
+            risk_level="HIGH" if effective_risk >= 0.7 else "MEDIUM" if effective_risk >= 0.4 else "LOW",
+            trust_value=trust_score,
+            effective_risk=effective_risk,
+            baseline_decision=response_mode,
+            policy_name="CROSS_DEPT_TIMEOUT_POLICY" if cross_dept else "TIMED_APPROVAL_POLICY",
+            policy_reason="Resolved automatically after admin approval timer expired",
+            response_mode=response_mode,
+            trace_id=trace_id,
+            request_id=row["request_uuid"],
+            feature_snapshot={"cross_department": cross_dept},
+        )
+    )
+    audit(
+        actor="ADCS_TIMEOUT_ENGINE",
+        action="FILE_REQUEST_TIMEOUT_RESOLVED",
+        target=filename,
+        detail=f"Request {row['request_uuid']} for {username} timed out -> {response_mode} (cross_dept={cross_dept})",
+        status="OK",
+    )
+
+    updated = system_database.resolve_file_access_request(
+        row["request_uuid"],
+        status="TIMED_OUT_RESOLVED",
+        resolved_by="ADCS_TIMEOUT_ENGINE",
+        response_mode=response_mode,
+        admin_note="Admin unavailable within approval window; resolved automatically by ADCS.",
+        trace_id=trace_id,
+        generated_path=generated_path,
+    )
+    return updated or row
+
+
+@app.post("/file-requests")
+def create_timed_file_request(
+    request: TimedFileAccessCreateRequest,
+    http_request: Request,
+    current_user: dict = Depends(require_user),
+):
+    username = current_user["username"]
+    account_status = (current_user.get("account_status") or "ACTIVE").upper()
+    if account_status == "BLOCKED":
+        raise HTTPException(
+            status_code=403,
+            detail="Account is blocked due to suspicious activity. Contact an administrator to unblock.",
+        )
+
+    resource = system_database.get_file_by_filename(request.filename)
+    if not resource:
+        raise HTTPException(status_code=404, detail="Protected file not found.")
+
+    try:
+        Path(interceptor.validate_file(request.filename))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Protected file is missing on disk.") from exc
+
+    # Static sensitivity & scope checks
+    if not current_user.get("role") == "ADMIN":
+        ceiling = float(current_user.get("sensitivity_ceiling") if current_user.get("sensitivity_ceiling") is not None else 1.0)
+        if float(resource["sensitivity"]) > ceiling:
+            audit(username, "FILE_ACCESS_DENIED", request.filename, "Sensitivity exceeds user ceiling", "DENIED")
+            raise HTTPException(status_code=403, detail="Access denied: file sensitivity exceeds your clearance.")
+        if not _scope_matches(resource.get("access_scope"), current_user, resource):
+            audit(username, "FILE_ACCESS_DENIED", request.filename, "Scope restriction denied request", "DENIED")
+            raise HTTPException(status_code=403, detail="Access denied by resource scope policy.")
+
+    user_dept = (current_user.get("department") or "General").strip()
+    file_dept = (resource.get("owner_department") or "General").strip()
+    cross_department = user_dept.casefold() != file_dept.casefold()
+
+    # Evaluate internal Trust & Risk while timer starts
+    trust_value, monitoring_profile = _load_trust_context(username)
+    request_location = location_provider.resolve(
+        http_request.client.host if http_request.client else None,
+        http_request.headers.get("x-forwarded-for"),
+    )
+    registered_location = current_user.get("location")
+    timezone_name = timezone_provider.resolve(request_location) or timezone_provider.resolve(registered_location)
+
+    try:
+        features = feature_engine.calculate_features(
+            username,
+            request.device,
+            request.filename,
+            request_location=request_location,
+            expected_location=registered_location,
+            timezone_name=timezone_name,
+            monitoring_refresh_interval=monitoring_profile["model_refresh_after_new_events"],
+            registered_sensitivity=resource["sensitivity"],
+        )
+        risk_score = float(risk_engine.calculate_risk(features))
+    except Exception:
+        risk_score = float(resource["sensitivity"]) * 0.7
+
+    effective_risk = float(trust_engine.apply_trust(risk_score, trust_value))
+    unblock_safety_score = system_database.get_unblock_safety_score(username)
+    if unblock_safety_score is not None:
+        effective_risk = min(1.0, round(effective_risk * (1.0 + (1.0 - unblock_safety_score) * 0.4), 4))
+
+    # Cross-department requests always have HIGH risk score
+    if cross_department:
+        risk_score = max(risk_score, 0.88)
+        effective_risk = max(effective_risk, 0.85)
+
+    timeout_seconds = _load_approval_timeout_seconds()
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=timeout_seconds)
+    request_uuid = f"REQ-{secrets.token_hex(8).upper()}"
+
+    row = system_database.create_file_access_request(
+        request_uuid=request_uuid,
+        username=username,
+        user_department=user_dept,
+        filename=request.filename,
+        file_department=file_dept,
+        cross_department=cross_department,
+        device=request.device,
+        approval_timeout_seconds=timeout_seconds,
+        created_at=now.isoformat(),
+        expires_at=expires_at.isoformat(),
+        risk_score=round(risk_score, 4),
+        effective_risk=round(effective_risk, 4),
+        trust_score=round(trust_value, 4),
+    )
+    audit(
+        actor=username,
+        action="FILE_ACCESS_REQUESTED",
+        target=request.filename,
+        detail=f"Pending admin approval ({timeout_seconds}s); cross_dept={cross_department}",
+        status="PENDING",
+    )
+    return _serialize_file_request(row, include_internal=current_user.get("role") == "ADMIN")
+
+
+@app.get("/file-requests/mine")
+def list_my_file_requests(current_user: dict = Depends(require_user)):
+    rows = system_database.list_user_file_access_requests(current_user["username"])
+    resolved = [_resolve_file_request_if_expired(r) for r in rows]
+    is_admin = current_user.get("role") == "ADMIN"
+    return {
+        "count": len(resolved),
+        "requests": [_serialize_file_request(r, include_internal=is_admin) for r in resolved],
+    }
+
+
+@app.get("/file-requests/pending")
+def list_pending_file_requests(current_user: dict = Depends(require_admin)):
+    rows = system_database.list_pending_file_access_requests()
+    still_pending = []
+    for r in rows:
+        updated = _resolve_file_request_if_expired(r)
+        if updated["status"] == "PENDING_ADMIN":
+            still_pending.append(_serialize_file_request(updated, include_internal=True))
+    return {"count": len(still_pending), "requests": still_pending}
+
+
+@app.get("/file-requests/{request_uuid}")
+def get_file_request_status(request_uuid: str, current_user: dict = Depends(require_user)):
+    row = system_database.get_file_access_request(request_uuid)
+    if not row:
+        raise HTTPException(status_code=404, detail="Access request not found.")
+    if current_user.get("role") != "ADMIN" and row["username"] != current_user["username"]:
+        raise HTTPException(status_code=403, detail="Not authorized to view this request.")
+    row = _resolve_file_request_if_expired(row)
+    return _serialize_file_request(row, include_internal=current_user.get("role") == "ADMIN")
+
+
+@app.post("/file-requests/{request_uuid}/approve")
+def approve_file_request(
+    request_uuid: str,
+    body: FileRequestDecisionBody | None = None,
+    current_user: dict = Depends(require_admin),
+):
+    row = system_database.get_file_access_request(request_uuid)
+    if not row:
+        raise HTTPException(status_code=404, detail="Access request not found.")
+    row = _resolve_file_request_if_expired(row)
+    if row["status"] != "PENDING_ADMIN":
+        raise HTTPException(status_code=409, detail=f"Request is already {row['status']}.")
+
+    file_path = Path(interceptor.validate_file(row["filename"]))
+    updated = system_database.resolve_file_access_request(
+        request_uuid,
+        status="APPROVED",
+        resolved_by=current_user["username"],
+        response_mode="ORIGINAL",
+        admin_note=(body.note.strip() if body and body.note else "Approved by administrator"),
+        generated_path=str(file_path),
+    )
+    audit(
+        actor=current_user["username"],
+        action="FILE_REQUEST_APPROVED",
+        target=row["filename"],
+        detail=f"Approved request {request_uuid} for {row['username']}",
+        status="OK",
+    )
+    return _serialize_file_request(updated, include_internal=True)
+
+
+@app.post("/file-requests/{request_uuid}/deny")
+def deny_file_request(
+    request_uuid: str,
+    body: FileRequestDecisionBody | None = None,
+    current_user: dict = Depends(require_admin),
+):
+    row = system_database.get_file_access_request(request_uuid)
+    if not row:
+        raise HTTPException(status_code=404, detail="Access request not found.")
+    row = _resolve_file_request_if_expired(row)
+    if row["status"] != "PENDING_ADMIN":
+        raise HTTPException(status_code=409, detail=f"Request is already {row['status']}.")
+
+    note = (body.note.strip() if body and body.note else "Denied by administrator")
+    updated = system_database.resolve_file_access_request(
+        request_uuid,
+        status="DENIED",
+        resolved_by=current_user["username"],
+        response_mode="DENIED",
+        admin_note=note,
+    )
+    audit(
+        actor=current_user["username"],
+        action="FILE_REQUEST_DENIED",
+        target=row["filename"],
+        detail=f"Denied request {request_uuid} for {row['username']}: {note}",
+        status="DENIED",
+    )
+    return _serialize_file_request(updated, include_internal=True)
+
+
+@app.get("/file-requests/{request_uuid}/download")
+def download_resolved_file_request(
+    request_uuid: str,
+    current_user: dict = Depends(require_user),
+):
+    row = system_database.get_file_access_request(request_uuid)
+    if not row:
+        raise HTTPException(status_code=404, detail="Access request not found.")
+    if current_user.get("role") != "ADMIN" and row["username"] != current_user["username"]:
+        raise HTTPException(status_code=403, detail="Not authorized to download this request.")
+
+    row = _resolve_file_request_if_expired(row)
+    if row["status"] == "PENDING_ADMIN":
+        raise HTTPException(status_code=409, detail="Request is awaiting administrator approval.")
+    if row["status"] == "DENIED":
+        raise HTTPException(status_code=403, detail="Access request was denied by an administrator.")
+
+    target_path = Path(row["generated_path"]) if row.get("generated_path") else Path(interceptor.validate_file(row["filename"]))
+    if not target_path.is_file():
+        raise HTTPException(status_code=404, detail="Resolved file artifact is no longer available.")
+
+    system_database.mark_file_access_request_downloaded(request_uuid)
+    return FileResponse(path=str(target_path), filename=row["filename"])
 
 
 @app.post("/simulation/run")

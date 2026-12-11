@@ -249,3 +249,26 @@ export interface LiveSimulationScenario {
   preview: string;
   summary: string;
 }
+
+export interface TimedFileRequest {
+  request_uuid: string;
+  username: string;
+  user_department: string;
+  filename: string;
+  file_department: string;
+  cross_department: boolean;
+  status: "PENDING_ADMIN" | "APPROVED" | "DENIED" | "TIMED_OUT_RESOLVED";
+  approval_timeout_seconds: number;
+  created_at: string;
+  expires_at: string;
+  remaining_seconds: number;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+  admin_note?: string | null;
+  downloaded: boolean;
+  risk_score?: number;
+  effective_risk?: number;
+  trust_score?: number;
+  response_mode?: string | null;
+  trace_id?: string | null;
+}

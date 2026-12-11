@@ -11,6 +11,7 @@ import type {
   FileAccessHeaders,
   AuditEntry,
   LiveSimulationScenario,
+  TimedFileRequest,
   TraceRecord,
   SandboxActivityEntry,
   UserCreateInput,
@@ -99,6 +100,21 @@ export const statsApi = {
 export const traceApi = {
   list: () => apiRequest<{ count: number; traces: TraceRecord[] }>("/traces"),
   check: (content: string) => apiRequest<TraceCheckResult>("/trace/check", { method: "POST", body: { content } }),
+  checkFile: (filename: string, content_base64: string) =>
+    apiRequest<TraceCheckResult>("/trace/check-file", { method: "POST", body: { filename, content_base64 } }),
+};
+
+export const timedFileRequestsApi = {
+  create: (filename: string, device = "Web Browser (ADCS Frontend)") =>
+    apiRequest<TimedFileRequest>("/file-requests", { method: "POST", body: { filename, device } }),
+  mine: () => apiRequest<{ count: number; requests: TimedFileRequest[] }>("/file-requests/mine"),
+  pending: () => apiRequest<{ count: number; requests: TimedFileRequest[] }>("/file-requests/pending"),
+  get: (uuid: string) => apiRequest<TimedFileRequest>(`/file-requests/${uuid}`),
+  approve: (uuid: string, note?: string) =>
+    apiRequest<TimedFileRequest>(`/file-requests/${uuid}/approve`, { method: "POST", body: { note } }),
+  deny: (uuid: string, note?: string) =>
+    apiRequest<TimedFileRequest>(`/file-requests/${uuid}/deny`, { method: "POST", body: { note } }),
+  download: (uuid: string) => apiRequestRaw(`/file-requests/${uuid}/download`),
 };
 
 export const sandboxApi = {

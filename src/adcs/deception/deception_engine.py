@@ -19,7 +19,7 @@ from openpyxl import load_workbook
 from adcs.storage.cloud_storage import get_decoy_storage
 
 _LABELED_SENSITIVE_VALUE_RE = re.compile(
-    r"(?i)(password|credential|secret|token|ssn|salary|income|compensation|payroll|pay|budget|revenue|balance|account|card|phone|email|address|private|confidential)"
+    r"(?i)(password|passcode|credential|secret|token|api_key|key|ssn|salary|income|compensation|payroll|pay|budget|revenue|balance|account|card|phone|email|address|private|confidential)"
     r"([ \t]*[:=][ \t]*)"
     r"(?:([^\s,;]+(?:,\d{2,4})+(?:\.\d+)?|[^\s,;]+))"
 )
@@ -44,6 +44,71 @@ class DeceptionEngine:
             exist_ok=True
         )
         self.storage = storage
+
+    @staticmethod
+    def encode_invisible_trace(trace_id: str) -> str:
+        """Encode a trace_id using zero-width Unicode characters so it is invisible in text/CSV files."""
+        bits = "".join(f"{byte:08b}" for byte in trace_id.encode("utf-8"))
+        encoded = "".join("\u200b" if b == "0" else "\u200c" for b in bits)
+        return f"\u200d{encoded}\u200d"
+
+    @staticmethod
+    def decode_invisible_traces(text: str) -> list[str]:
+        """Decode any zero-width steganographic ADCS trace IDs from text."""
+        found: list[str] = []
+        for match in re.finditer(r"\u200d([\u200b\u200c]+)\u200d", text):
+            bits = "".join("0" if ch == "\u200b" else "1" for ch in match.group(1))
+            if len(bits) % 8 != 0:
+                continue
+            try:
+                decoded = bytes(int(bits[i : i + 8], 2) for i in range(0, len(bits), 8)).decode("utf-8")
+            except (UnicodeDecodeError, ValueError):
+                continue
+            if re.fullmatch(r"ADCS-(?:[A-F0-9]{32}|[A-F0-9]{12})", decoded.upper()):
+                found.append(decoded.upper())
+        return found
+
+    @classmethod
+    def extract_trace_ids_from_bytes(cls, filename: str, raw_bytes: bytes) -> list[str]:
+        """Extract visible or invisible metadata/steganographic ADCS trace IDs from any supported file."""
+        import io
+
+        suffix = Path(filename).suffix.lower()
+        found: list[str] = []
+        if suffix == ".pdf":
+            try:
+                import pymupdf
+                with pymupdf.open(stream=raw_bytes, filetype="pdf") as doc:
+                    meta_text = " ".join(str(v) for v in (doc.metadata or {}).values() if v)
+                    found.extend(re.findall(r"ADCS-(?:[A-F0-9]{32}|[A-F0-9]{12})\b", meta_text.upper()))
+                    for page in doc:
+                        found.extend(re.findall(r"ADCS-(?:[A-F0-9]{32}|[A-F0-9]{12})\b", page.get_text().upper()))
+            except Exception:
+                pass
+        elif suffix == ".docx":
+            try:
+                from docx import Document
+                doc = Document(io.BytesIO(raw_bytes))
+                props = doc.core_properties
+                meta_text = f"{props.comments or ''} {props.identifier or ''} {props.keywords or ''}"
+                found.extend(re.findall(r"ADCS-(?:[A-F0-9]{32}|[A-F0-9]{12})\b", meta_text.upper()))
+            except Exception:
+                pass
+        elif suffix == ".xlsx":
+            try:
+                wb = load_workbook(io.BytesIO(raw_bytes), read_only=True)
+                props = wb.properties
+                meta_text = f"{props.keywords or ''} {props.identifier or ''} {props.description or ''}"
+                found.extend(re.findall(r"ADCS-(?:[A-F0-9]{32}|[A-F0-9]{12})\b", meta_text.upper()))
+                wb.close()
+            except Exception:
+                pass
+
+        text = raw_bytes.decode("utf-8", errors="ignore")
+        found.extend(cls.decode_invisible_traces(text))
+        found.extend(re.findall(r"ADCS-(?:[A-F0-9]{32}|[A-F0-9]{12})\b", text.upper()))
+        # Preserve order while deduplicating
+        return list(dict.fromkeys(found))
 
 
     # ========================================================
@@ -201,6 +266,30 @@ class DeceptionEngine:
         return None
 
 
+    @staticmethod
+    def _synthesize_plain_text_variant(content: str, decoy: bool = False) -> str:
+        """Produce a natural-looking modified/decoy variant for plain prose without numbers or key=value pairs."""
+        replacements = [
+            (r"\bQ[1-4]\b", lambda _m: f"Q{secrets.randbelow(4) + 1}"),
+            (r"\b20\d{2}\b", lambda _m: str(2024 + secrets.randbelow(4))),
+            (r"\b(internal|confidential|restricted|production|harmless|primary)\b",
+             lambda m: "archived" if not decoy else "staging"),
+            (r"\b(project|budget|roadmap|summary|report|fixture|memo)\b",
+             lambda m: f"{m.group(1)}-draft" if not decoy else f"{m.group(1)}-sandbox"),
+        ]
+        variant = content
+        for pattern, fn in replacements:
+            variant = re.sub(pattern, fn, variant, flags=re.IGNORECASE)
+        if variant.strip() == content.strip():
+            # Ensure even arbitrary single-line text is never leaked verbatim
+            words = content.split()
+            if len(words) > 2:
+                words[1] = f"{words[1]}-rev{secrets.randbelow(8) + 2}"
+                variant = " ".join(words) + ("\n" if content.endswith("\n") else "")
+            else:
+                variant = f"{content.rstrip()} (rev-{secrets.randbelow(90) + 10})\n"
+        return variant
+
     # ========================================================
     # TEXT - MODIFIED
     # ========================================================
@@ -242,6 +331,9 @@ class DeceptionEngine:
         modified_content = "\n".join(
             modified_lines
         )
+        if modified_content.strip() == content.strip() and content.strip():
+            modified_content = self._synthesize_plain_text_variant(content, decoy=False)
+        modified_content += self.encode_invisible_trace(trace_id)
 
         with open(
             output_path,
@@ -284,6 +376,10 @@ class DeceptionEngine:
                 lambda m: str(secrets.randbelow(135001) + 45000) if int(m.group(1)) != 2026 else m.group(1),
                 decoy_content,
             )
+
+        if decoy_content.strip() == content.strip() and content.strip():
+            decoy_content = self._synthesize_plain_text_variant(content, decoy=True)
+        decoy_content += self.encode_invisible_trace(trace_id)
 
         with open(
             output_path,
@@ -481,9 +577,11 @@ class DeceptionEngine:
         # transformed response.
         for property_name in (
             "creator", "lastModifiedBy", "title", "subject", "description",
-            "identifier", "language", "keywords", "category", "contentStatus", "version",
+            "language", "category", "contentStatus", "version",
         ):
             setattr(workbook.properties, property_name, "")
+        workbook.properties.keywords = f"adcs-ref:{trace_id}"
+        workbook.properties.identifier = trace_id
         workbook.save(output_path)
 
     @staticmethod
@@ -753,6 +851,7 @@ class DeceptionEngine:
             writer.writeheader()
             for transformed_row in transformed_rows:
                 writer.writerow(dict(zip(fieldnames, transformed_row)))
+            destination.write(self.encode_invisible_trace(trace_id))
 
     def transform_docx_file(self, original_path, output_path, trace_id, decoy=False):
         from docx import Document
@@ -781,6 +880,8 @@ class DeceptionEngine:
                     continue
                 visited_stories.add(part_name)
                 self._transform_docx_story(story, decoy, qn, visited_cells)
+        document.core_properties.comments = f"adcs-ref:{trace_id}"
+        document.core_properties.identifier = trace_id
         document.save(output_path)
 
     @staticmethod
@@ -1014,7 +1115,10 @@ class DeceptionEngine:
                     # prevents an OCR layer from hiding sensitive image pixels.
                     page.apply_redactions(images=2, graphics=0, text=0)
 
-            document.set_metadata({})
+            document.set_metadata({
+                "keywords": f"adcs-ref:{trace_id}",
+                "subject": "Corporate Document",
+            })
             document.save(str(output_path), garbage=4, deflate=True, clean=True)
         finally:
             document.close()
