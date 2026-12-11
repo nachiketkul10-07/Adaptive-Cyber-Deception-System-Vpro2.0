@@ -159,7 +159,7 @@ def test_access_handler_persists_response_linked_retry_signal(monkeypatch):
             Request(request_scope), current_user=user,
         )
         response_paths.append(Path(first_response.path))
-        assert first_response.headers["X-ADCS-Response-Mode"] == "DECOY"
+        assert first_response.headers["X-ADCS-Response-Mode"] == "MODIFIED"
         assert response_paths[0].read_text(encoding="utf-8") != original_content
         assert observed_features[0]["post_deception_retry"] == 0.0
         assert observed_features[0]["feature_availability"]["post_deception_retry"] is False
@@ -178,7 +178,7 @@ def test_access_handler_persists_response_linked_retry_signal(monkeypatch):
             if event["username"] == username and event["filename"] == filename
         ]
         events.sort(key=lambda event: event["id"])
-        assert [event["response_mode"] for event in events] == ["DECOY", "ORIGINAL"]
+        assert [event["response_mode"] for event in events] == ["MODIFIED", "ORIGINAL"]
         assert events[0]["request_id"] and events[0]["trace_id"]
         assert events[1]["request_id"] and events[1]["trace_id"] is None
         assert events[1]["feature_snapshot"]["scores"]["post_deception_retry"] == pytest.approx(1 / 3)

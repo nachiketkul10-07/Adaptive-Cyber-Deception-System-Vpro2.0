@@ -755,13 +755,6 @@ def test_medium_risk_randomized_policy_controls_real_api_response(analyst_file_c
     monkeypatch.setattr(api_main.feature_engine, "calculate_features", lambda *args, **kwargs: features)
     monkeypatch.setattr(api_main.risk_engine, "calculate_risk", lambda _: 0.55)
     monkeypatch.setattr(api_main.trust_engine, "apply_trust", lambda risk, trust: risk)
-    api_main.policy_engine.random_draw = lambda: 0.05
-
-    decoy = client.post("/files/access", json={"filename": filename}, headers=headers)
-
-    assert decoy.status_code == 200, decoy.text
-    assert decoy.headers["x-adcs-response-mode"] == "DECOY"
-    assert decoy.headers["x-adcs-policy"] == "PROBABILISTIC_MEDIUM_RISK_DECOY"
     api_main.policy_engine.random_draw = lambda: 0.5
 
     modified = client.post("/files/access", json={"filename": filename}, headers=headers)
@@ -769,6 +762,16 @@ def test_medium_risk_randomized_policy_controls_real_api_response(analyst_file_c
     assert modified.status_code == 200, modified.text
     assert modified.headers["x-adcs-response-mode"] == "MODIFIED"
     assert modified.headers["x-adcs-policy"] == "PROBABILISTIC_MEDIUM_RISK_MODIFIED"
+
+    api_main.system_database.increment_decoy_observation_count(username)
+    api_main.system_database.increment_decoy_observation_count(username)
+    api_main.policy_engine.random_draw = lambda: 0.05
+
+    decoy = client.post("/files/access", json={"filename": filename}, headers=headers)
+
+    assert decoy.status_code == 200, decoy.text
+    assert decoy.headers["x-adcs-response-mode"] == "DECOY"
+    assert decoy.headers["x-adcs-policy"] == "PROBABILISTIC_MEDIUM_RISK_DECOY"
     events = api_main.behavior_database.get_user_events(username)
-    assert [event.response_mode for event in events[-2:]] == ["DECOY", "MODIFIED"]
+    assert [event.response_mode for event in events[-2:]] == ["MODIFIED", "DECOY"]
 

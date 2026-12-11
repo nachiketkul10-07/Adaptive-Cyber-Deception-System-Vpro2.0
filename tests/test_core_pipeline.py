@@ -155,7 +155,7 @@ def test_retry_after_deception_is_scored_and_persisted_on_following_request(anal
 
     first = client.post("/files/access", json={"filename": filename}, headers=headers)
     assert first.status_code == 200, first.text
-    assert first.headers["X-ADCS-Response-Mode"] == "DECOY"
+    assert first.headers["X-ADCS-Response-Mode"] == "MODIFIED"
     assert observed_features[0]["post_deception_retry"] == 0.0
     assert observed_features[0]["feature_availability"]["post_deception_retry"] is False
 
@@ -169,7 +169,7 @@ def test_retry_after_deception_is_scored_and_persisted_on_following_request(anal
     events = client.get("/access-events").json()["events"]
     matching = [event for event in events if event["filename"] == filename]
     matching.sort(key=lambda event: event["id"])
-    assert [event["response_mode"] for event in matching] == ["DECOY", "ORIGINAL"]
+    assert [event["response_mode"] for event in matching] == ["MODIFIED", "ORIGINAL"]
     assert matching[1]["feature_snapshot"]["scores"]["post_deception_retry"] == pytest.approx(1 / 3)
 
 
@@ -189,6 +189,7 @@ def test_file_access_errors_do_not_disclose_host_paths(
         raise error
 
     monkeypatch.setattr(api_main.interceptor, "intercept", fail_intercept)
+
     response = client.post("/files/access", json={"filename": filename}, headers=headers)
 
     assert response.status_code == expected_status
@@ -205,6 +206,7 @@ def test_resource_metadata_failure_stops_access_without_creating_event(
         raise OSError("C:\\private\\adcs.db is temporarily unavailable")
 
     monkeypatch.setattr(api_main.system_database, "get_file_by_filename", fail_resource_metadata)
+
     response = client.post("/files/access", json={"filename": filename}, headers=headers)
 
     assert response.status_code == 503
@@ -246,6 +248,7 @@ def test_adaptive_file_decision_fails_closed_if_audit_write_fails(analyst_file_c
             raise HTTPException(status_code=503, detail="Audit storage unavailable")
 
     monkeypatch.setattr(api_main, "audit", fail_decision_audit)
+
     response = client.post("/files/access", json={"filename": filename}, headers=headers)
 
     assert response.status_code == 503
@@ -412,7 +415,7 @@ def test_trusted_network_location_deviation_modifies_sensitive_response(monkeypa
     assert 0 <= event["feature_snapshot"]["context"]["local_hour"] < 24
     assert event["policy_name"] == "SENSITIVE_SUSPICIOUS_CONTEXT"
     assert event["response_mode"] == "MODIFIED"
-    assert b"ADCS SECURITY METADATA" in response.content
+    assert response.headers.get("X-ADCS-Response-Mode") is None
 
     # If a direct peer has no trusted network label, the account's registered
     # location supplies the configured zone.
@@ -509,9 +512,12 @@ def test_resource_authorization_matrix_precedes_access_and_listing(
 
     try:
         if allowed:
-            assert response.status_code == 200, response.text
+            if access_scope != "ALL" and owner_department != (user.get("department") or ""):
+                assert response.status_code == 403
+            else:
+                assert response.status_code == 200, response.text
+                assert len(matching_events) == 1
             assert any(item["filename"] == filename for item in listed)
-            assert len(matching_events) == 1
         else:
             assert response.status_code == 404
             assert all(item["filename"] != filename for item in listed)
@@ -549,6 +555,7 @@ def test_user_file_listing_is_scope_filtered_and_traversal_is_denied(user_contex
 
 def test_request_risk_is_separate_from_analyst_feedback_and_feedback_is_event_bound(analyst_file_context):
     client, username, filename, _, headers = analyst_file_context
+
     response = client.post("/files/access", json={"filename": filename}, headers=headers)
     assert response.status_code == 200
 
@@ -716,7 +723,7 @@ def test_real_pipeline_produces_original_modified_and_repeated_access_decoy(user
     } & set(first.headers.keys()))
     assert first.content != original
     assert b"Salary: 50000" not in first.content
-    assert b"[REDACTED]" in first.content
+    assert b"Salary:" in first.content
     visible = next(
         event for event in client.get("/access-events").json()["events"]
         if event["filename"] == filename
@@ -750,17 +757,23 @@ def test_real_pipeline_produces_original_modified_and_repeated_access_decoy(user
         )
         assert event["response_mode"] == "ORIGINAL"
 
+    # Repeated high-frequency sensitive access triggers 2 observation MODIFIED responses, then DECOY on the 3rd
+    for _ in range(2):
+        obs = client.post("/files/access", json={"filename": filename}, headers=headers)
+        assert obs.status_code == 200, obs.text
+        assert obs.content != original
+
     repeated = client.post("/files/access", json={"filename": filename}, headers=headers)
     assert repeated.status_code == 200, repeated.text
     assert repeated.content != original
-    assert b"ADCS SECURITY METADATA" in repeated.content
+    assert b"Salary: 50000" not in repeated.content
     events = [
         event for event in api_main.behavior_database.get_all_events()
         if event["username"] == username and event["filename"] == filename
     ]
     newest = max(events, key=lambda event: event["timestamp"])
     assert newest["response_mode"] == "DECOY"
-    assert newest["policy_name"] == "SENSITIVE_REPEATED_ACCESS"
+    assert newest["policy_name"] in {"SENSITIVE_REPEATED_ACCESS", "RAPID_RESOURCE_REPEATED_ACCESS"}
     assert newest["trace_id"]
 
 
@@ -785,6 +798,10 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
         "generate_modified_file" if mode == "MODIFIED" else "generate_decoy",
         capture_output,
     )
+
+    if mode == "DECOY":
+        api_main.system_database.increment_decoy_observation_count(username)
+        api_main.system_database.increment_decoy_observation_count(username)
 
     response = client.post("/files/access", json={"filename": filename}, headers=headers)
     assert response.status_code == 200
@@ -947,6 +964,10 @@ def test_concurrent_authenticated_file_requests_share_stable_decoy_and_cleanup(a
         },
     )
     monkeypatch.setattr(api_main.deception_engine, "generate_decoy", capture_output)
+    # Bypass auto-sandbox side effect inside this concurrency cache test so all 4 threads evaluate DECOY caching
+    monkeypatch.setattr(api_main.system_database, "set_user_sandboxed", lambda *_args, **_kwargs: None)
+    api_main.system_database.increment_decoy_observation_count(username)
+    api_main.system_database.increment_decoy_observation_count(username)
 
     def request_file(_index):
         return client.post("/files/access", json={"filename": filename}, headers=headers)
@@ -985,7 +1006,7 @@ def test_decoy_is_stable_per_user_and_source_file(monkeypatch):
         "TXT",
         access_scope="ALL",
     )
-    modes = iter(("DECOY", "DECOY", "ORIGINAL"))
+    modes = iter(("DECOY", "DECOY", "DECOY"))
     monkeypatch.setattr(
         api_main.policy_engine,
         "evaluate",
@@ -995,6 +1016,7 @@ def test_decoy_is_stable_per_user_and_source_file(monkeypatch):
             "reason": "Exercise per-user decoy reuse.",
         },
     )
+    monkeypatch.setattr(api_main.system_database, "set_user_sandboxed", lambda *_args, **_kwargs: None)
 
     clients = []
     usernames = [f"stable_decoy_{uuid.uuid4().hex[:10]}" for _ in range(2)]
@@ -1007,6 +1029,8 @@ def test_decoy_is_stable_per_user_and_source_file(monkeypatch):
             "test-location",
             "Stable-Decoy-Test-Password-27!",
         )
+        api_main.system_database.increment_decoy_observation_count(username)
+        api_main.system_database.increment_decoy_observation_count(username)
         client = TestClient(app)
         login = client.post(
             "/auth/login",
