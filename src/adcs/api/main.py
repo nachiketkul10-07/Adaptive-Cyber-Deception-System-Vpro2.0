@@ -847,11 +847,12 @@ def access_file(
 
             feature_snapshot={
                 "scores": {
-                    name: features[name]
+                    name: features.get(name, 0.0)
                     for name in (
                         "time_deviation",
                         "device_consistency",
                         "access_frequency",
+                        "rapid_resource_access",
                         "post_deception_retry",
                         "file_sensitivity",
                         "location_consistency",

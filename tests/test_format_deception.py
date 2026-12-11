@@ -146,6 +146,39 @@ def test_decoys_preserve_role_and_salary_order(tmp_path, monkeypatch, suffix):
     assert max(salaries_by_role["SDE II"]) < min(salaries_by_role["SDE III"])
 
 
+def test_decoys_preserve_executive_and_management_salary_hierarchy(tmp_path):
+    headers = ["Job Title", "Base Salary"]
+    original_rows = [
+        ["Employee", "50000"],
+        ["Engineering Manager", "90000"],
+        ["Director of Engineering", "130000"],
+        ["Chief Financial Officer", "200000"],
+        ["Chief Executive Officer", "300000"],
+    ]
+    transformed_rows = [
+        ["Employee", "220000"],
+        ["Engineering Manager", "210000"],
+        ["Director of Engineering", "200000"],
+        ["Chief Financial Officer", "190000"],
+        ["Chief Executive Officer", "180000"],
+    ]
+
+    DeceptionEngine(tmp_path / "generated")._apply_role_salary_order(
+        headers,
+        original_rows,
+        transformed_rows,
+    )
+
+    salaries = {
+        role: int(salary)
+        for role, salary in transformed_rows
+    }
+    assert salaries["Employee"] < salaries["Engineering Manager"]
+    assert salaries["Engineering Manager"] < salaries["Director of Engineering"]
+    assert salaries["Director of Engineering"] < salaries["Chief Financial Officer"]
+    assert salaries["Chief Financial Officer"] < salaries["Chief Executive Officer"]
+
+
 def test_docx_transform_preserves_table_schema_and_masks_sensitive_cells(tmp_path):
     source = tmp_path / "report.docx"
     document = Document()

@@ -63,6 +63,12 @@ class FeatureEngine:
             current_time
         )
 
+        rapid_resource_access = self.calculate_rapid_resource_access(
+            events,
+            current_time,
+            filename,
+        )
+
         post_deception_retry, post_deception_retry_available = (
             self.calculate_post_deception_retry(events, filename, device)
         )
@@ -110,6 +116,7 @@ class FeatureEngine:
             "time_deviation": time_deviation,
             "device_consistency": device_consistency,
             "access_frequency": access_frequency,
+            "rapid_resource_access": rapid_resource_access,
             "post_deception_retry": post_deception_retry,
             "file_sensitivity": file_sensitivity,
             "location_consistency": location_consistency,
@@ -119,6 +126,7 @@ class FeatureEngine:
                 "time_deviation": bool(events),
                 "device_consistency": bool(events),
                 "access_frequency": True,
+                "rapid_resource_access": True,
                 "post_deception_retry": post_deception_retry_available,
                 "file_sensitivity": True,
                 "location_consistency": location_available,
@@ -281,6 +289,28 @@ class FeatureEngine:
 
             return 0.8
 
+        return 1.0
+
+    def calculate_rapid_resource_access(
+        self,
+        events,
+        current_time,
+        filename,
+    ):
+        """Score repeated requests for the same resource in a 10-minute window."""
+
+        start_time = self._utc_instant(current_time) - timedelta(minutes=10)
+        recent_resource_accesses = sum(
+            1
+            for event in events
+            if str(getattr(event, "filename", "") or "").casefold() == filename.casefold()
+            and self._utc_instant(event.timestamp) >= start_time
+        )
+
+        if recent_resource_accesses < 3:
+            return 0.0
+        if recent_resource_accesses == 3:
+            return 0.75
         return 1.0
 
     def calculate_file_sensitivity(

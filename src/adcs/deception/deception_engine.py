@@ -698,6 +698,31 @@ class DeceptionEngine:
 
     @staticmethod
     def _role_seniority(role):
+        role_text = str(role).strip().casefold()
+
+        # Executive and management hierarchy. These checks intentionally use
+        # title words rather than the original company or department names.
+        if re.search(r"\b(?:chief\s+executive\s+officer|ceo|president)\b", role_text):
+            return 100
+        if re.search(r"\b(?:chief\s+(?:financial|technology|operating|information|people|security)\s+officer)\b", role_text):
+            return 90
+        if re.search(r"\bc[- ]?(?:suite|level)\b", role_text):
+            return 90
+        if re.search(r"\bexecutive\s+vice\s+president\b", role_text):
+            return 85
+        if re.search(r"\bsenior\s+vice\s+president\b|\bsvp\b", role_text):
+            return 80
+        if re.search(r"\bvice\s+president\b|\bvp\b", role_text):
+            return 70
+        if re.search(r"\bdirector\b|\bhead\s+of\b", role_text):
+            return 60
+        if re.search(r"\bmanager\b|\bsupervisor\b", role_text):
+            return 50
+        if re.search(r"\b(?:principal|staff\s+(?:engineer|lead|architect)|team\s+lead|lead)\b", role_text):
+            return 40
+        if re.search(r"\bsenior\b", role_text):
+            return 30
+
         match = re.search(
             r"\b(?:sde|software(?:\s+development)?\s+engineer|engineer|developer)"
             r"[\s-]*(?:level[\s-]*)?(?P<level>VIII|VII|VI|V|IV|III|II|I|[1-9])"
@@ -706,11 +731,11 @@ class DeceptionEngine:
             re.IGNORECASE,
         )
         if match is None:
-            return None
+            return 0
         level = match.group("level").upper()
         if level.isdigit():
-            return int(level)
-        return {
+            return 10 + int(level)
+        engineer_level = {
             "I": 1,
             "II": 2,
             "III": 3,
@@ -720,6 +745,7 @@ class DeceptionEngine:
             "VII": 7,
             "VIII": 8,
         }[level]
+        return 10 + engineer_level
 
     @staticmethod
     def _numeric_salary(value):

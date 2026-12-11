@@ -24,6 +24,7 @@ class PolicyEngine:
         self.suspicious_location_threshold = 0.75
         self.new_device_threshold = 0.80
         self.high_frequency_threshold = 0.80
+        self.rapid_resource_access_threshold = 1.0
 
     def update_thresholds(self, thresholds: dict[str, float]) -> None:
         """Dynamically update active policy thresholds at runtime."""
@@ -145,6 +146,13 @@ class PolicyEngine:
                     "Highly sensitive file access produced a very high "
                     "behavioral anomaly score."
                 )
+            }
+
+        if features.get("rapid_resource_access", 0.0) >= self.rapid_resource_access_threshold:
+            return {
+                "response_mode": "DECOY",
+                "policy": "RAPID_RESOURCE_REPEATED_ACCESS",
+                "reason": "The same protected file was requested repeatedly within a short time window.",
             }
 
         if (
