@@ -402,3 +402,41 @@ def test_same_dept_timed_request_uses_behavioral_factors(admin_context):
     assert res2["status"] == "TIMED_OUT_RESOLVED"
     assert res2["effective_risk"] > res1["effective_risk"]
     assert res2["response_mode"] in {"MODIFIED", "DECOY"}
+
+
+def test_employee_direct_download_when_normal_and_request_required_when_suspicious():
+    user_client, _, username, _, user_headers = _create_logged_in_user()
+
+    originals_dir = Path(os.environ["ADCS_ORIGINALS_PATH"])
+    originals_dir.mkdir(parents=True, exist_ok=True)
+    own_file = f"finance_own_{uuid.uuid4().hex[:6]}.txt"
+    (originals_dir / own_file).write_text("Finance Quarter Summary\nRevenue: $420,000\n", encoding="utf-8")
+    system_database.add_file(
+        filename=own_file,
+        owner_department="Finance",
+        sensitivity=0.25,
+        file_type="txt",
+        access_scope="DEPARTMENT",
+    )
+
+    # Normal employee: suspicious_mode=False and direct /files/access succeeds
+    list_normal = user_client.get("/files", headers=user_headers)
+    assert list_normal.status_code == 200
+    assert list_normal.json()["suspicious_mode"] is False
+
+    direct_ok = user_client.post("/files/access", json={"filename": own_file}, headers=user_headers)
+    assert direct_ok.status_code == 200, direct_ok.text
+
+    # Mark employee suspicious (e.g., sandboxed) -> suspicious_mode=True and direct /files/access is blocked
+    system_database.set_user_sandboxed(username)
+    list_susp = user_client.get("/files", headers=user_headers)
+    assert list_susp.status_code == 200
+    assert list_susp.json()["suspicious_mode"] is True
+
+    direct_denied = user_client.post("/files/access", json={"filename": own_file}, headers=user_headers)
+    assert direct_denied.status_code == 403
+
+    # Must use the timed approval request workflow instead
+    req_resp = user_client.post("/file-requests", json={"filename": own_file}, headers=user_headers)
+    assert req_resp.status_code == 200, req_resp.text
+    assert req_resp.json()["status"] == "PENDING_ADMIN"

@@ -45,7 +45,7 @@ export const usersApi = {
 };
 
 export const filesApi = {
-  list: () => apiRequest<{ count: number; files: ProtectedFile[] }>("/files"),
+  list: () => apiRequest<{ count: number; files: ProtectedFile[]; suspicious_mode?: boolean; controlled_environment?: boolean }>("/files"),
   get: (id: number) => apiRequest<{ file: ProtectedFile }>(`/files/${id}`),
   create: (input: Partial<ProtectedFile> & { filename: string; owner_department: string; sensitivity: number; file_type: string }) =>
     apiRequest<{ message: string; filename: string; resource_id: string }>("/files", { method: "POST", body: input }),

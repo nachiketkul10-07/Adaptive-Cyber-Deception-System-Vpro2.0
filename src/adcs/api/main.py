@@ -248,6 +248,30 @@ def _list_user_files(user: dict):
     return files
 
 
+def _is_user_suspicious(user: dict) -> bool:
+    """Return True when an employee's account is under suspicion and must request approval per file."""
+    if (user.get("role") or "").upper() != "USER":
+        return False
+    username = user.get("username") or ""
+    if (user.get("containment_state") or "NORMAL") == "SANDBOXED":
+        return True
+    safety_score = system_database.get_unblock_safety_score(username)
+    if safety_score is not None and safety_score < 0.70:
+        return True
+    try:
+        if float(trust_engine.get_trust(username)) < 0.40:
+            return True
+    except Exception:
+        pass
+    try:
+        open_alerts = system_database.get_alerts(status="OPEN")
+        if any(a.get("username") == username for a in open_alerts):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 # ============================================================
 # SYSTEM COMPONENTS
 # ============================================================
@@ -554,6 +578,37 @@ def access_file(
                 status="DENIED"
             )
             raise HTTPException(status_code=404, detail="Access unavailable.")
+
+        if (current_user.get("role") or "").upper() == "USER":
+            open_alerts = []
+            try:
+                open_alerts = [
+                    a for a in system_database.get_alerts(status="OPEN")
+                    if a.get("username") == current_user["username"]
+                ]
+            except Exception:
+                open_alerts = []
+            if is_sandboxed or open_alerts:
+                audit(
+                    actor=current_user["username"],
+                    action="DIRECT_ACCESS_REQUIRES_APPROVAL",
+                    target=Path(request.filename).name,
+                    detail="Suspicious employee attempted direct download; redirected to approval request workflow.",
+                    status="DENIED",
+                )
+                raise HTTPException(
+                    status_code=403,
+                    detail="Security review active. Please submit an access request for administrator approval.",
+                )
+            user_dept = (current_user.get("department") or "").strip().casefold()
+            file_dept = (resource.get("owner_department") or "").strip().casefold()
+            file_scope = (resource.get("access_scope") or "").strip().upper()
+            if file_scope != "ALL" and user_dept != file_dept:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cross-department file access requires an administrator approval request.",
+                )
+
         request_id = f"req-{uuid.uuid4().hex[:12]}"
 
         access_request = interceptor.intercept(
@@ -1400,11 +1455,13 @@ def get_files(http_request: Request, current_user: dict = Depends(require_user))
             "count": len(lures),
             "files": lures,
             "controlled_environment": True,
+            "suspicious_mode": True,
         }
     files = system_database.get_files() if current_user.get("role") == "ADMIN" else _list_user_files(current_user)
     return {
         "count": len(files),
-        "files": files
+        "files": files,
+        "suspicious_mode": _is_user_suspicious(current_user),
     }
 
 

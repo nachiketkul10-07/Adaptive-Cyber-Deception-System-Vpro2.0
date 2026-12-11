@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Clock, Download, Send } from "lucide-react";
+import { Clock, Download, Send, ShieldAlert } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { fileAccessApi } from "@/api/endpoints";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SearchInput, Pagination } from "@/components/ui/SearchInput";
@@ -9,22 +11,53 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useFiles } from "@/features/files/useFiles";
 import { formatCountdown, useTimedFileRequests } from "@/features/files/useFileAccessRequest";
 import { useAuth } from "@/app/AuthContext";
+import { downloadBlob } from "@/lib/download";
 import { useClientTable } from "@/lib/useClientTable";
 import { ApiError } from "@/lib/apiError";
 import type { ProtectedFile, TimedFileRequest } from "@/types/api";
 
 // Note: normal users are not shown sensitivity, risk, or trust values —
-// only what they need to request access, track the approval timer, and download once ready.
+// they can directly download their own department / ALL files when not suspicious,
+// and are switched to per-file approval requests when suspicious.
 export function MyFilesView() {
+  const queryClient = useQueryClient();
   const { data, isLoading, isError, error, refetch } = useFiles();
-  const { refresh } = useAuth();
+  const { session, refresh } = useAuth();
   const { requests, requestAccess, downloadResolved } = useTimedFileRequests();
+  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ file: string; ok: boolean; message: string } | null>(null);
+
+  const isSuspicious = Boolean(data?.suspicious_mode);
+  const userDept = session.status === "authenticated" ? (session.user.department ?? "").trim().toLowerCase() : "";
+  const username = session.status === "authenticated" ? session.user.username : "";
 
   const latestByFile = new Map<string, TimedFileRequest>();
   for (const r of requests) {
     if (!latestByFile.has(r.filename)) {
       latestByFile.set(r.filename, r);
+    }
+  }
+
+  async function handleDirectDownload(file: ProtectedFile) {
+    setFeedback(null);
+    setDownloadingFile(file.filename);
+    try {
+      const { blob } = await fileAccessApi.request(file.filename, username, "Web Browser (ADCS Frontend)");
+      downloadBlob(blob, file.filename);
+      setFeedback({ file: file.filename, ok: true, message: "File downloaded." });
+      void queryClient.invalidateQueries({ queryKey: ["files"] });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setFeedback({ file: file.filename, ok: false, message: err.message });
+        void queryClient.invalidateQueries({ queryKey: ["files"] });
+        if (err.message.toLowerCase().includes("blocked")) {
+          await refresh();
+        }
+        return;
+      }
+      setFeedback({ file: file.filename, ok: false, message: err instanceof ApiError ? err.message : "Download failed." });
+    } finally {
+      setDownloadingFile(null);
     }
   }
 
@@ -65,6 +98,23 @@ export function MyFilesView() {
       key: "action",
       header: "Access Status",
       render: (r) => {
+        const scope = (r.access_scope ?? "").trim().toUpperCase();
+        const fileDept = (r.owner_department ?? "").trim().toLowerCase();
+        const isOwnOrAll = scope === "ALL" || (Boolean(userDept) && fileDept === userDept);
+
+        if (!isSuspicious && isOwnOrAll) {
+          return (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={downloadingFile === r.filename}
+              onClick={() => void handleDirectDownload(r)}
+            >
+              <Download size={14} /> {downloadingFile === r.filename ? "Downloading…" : "Download"}
+            </Button>
+          );
+        }
+
         const activeReq = latestByFile.get(r.filename);
         if (activeReq?.status === "PENDING_ADMIN") {
           return (
@@ -122,9 +172,15 @@ export function MyFilesView() {
     <Card className="p-4 sm:p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SearchInput value={table.query} onChange={table.setQuery} placeholder="Search files…" />
-        <span className="text-xs text-[color:var(--color-text-muted)]">
-          Requests enter an administrator approval timer before download becomes available.
-        </span>
+        {isSuspicious ? (
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300">
+            <ShieldAlert size={14} /> Security review active — administrator approval required for each file.
+          </span>
+        ) : (
+          <span className="text-xs text-[color:var(--color-text-muted)]">
+            Direct download enabled for your department &amp; organization-wide files.
+          </span>
+        )}
       </div>
       {feedback && (
         <p className={`mb-3 text-sm ${feedback.ok ? "text-[color:var(--color-success-400)]" : "text-[color:var(--color-critical-400)]"}`}>
