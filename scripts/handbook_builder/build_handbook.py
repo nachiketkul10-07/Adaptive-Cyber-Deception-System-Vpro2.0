@@ -105,16 +105,18 @@ def add_document_signoff(doc):
     signoff_headers = ["Attestation Dimension", "Technical Status", "Engineering Verification Evidence"]
     signoff_rows = [
         ["Patent Claims Coverage", "100% Fully Implemented", "Claims 1 through 24 verified against SY_G7_Adaptive_Deception_System.pdf."],
-        ["Backend Test Suite", "200 Tests Passing", "200 pytest tests passing with zero failures across core, api, and engines."],
-        ["Frontend Verification", "46 Vitest + Type-Safe", "46 Vitest tests passing, 0 Oxlint errors across 115 files, clean tsc -b build."],
+        ["Backend Test Suite", "238 Tests (pytest)", "Core, API, sandbox containment, live simulator, MFA, RBAC, and HMAC audit suites."],
+        ["Frontend Verification", "55 Vitest + Type-Safe", "55 Vitest tests across 17 files passing (100%), clean tsc -b & vite build."],
+        ["Research Evaluation", "1,200 Synthetic + 1,200 CERT", "3-way comparison (Fixed, ADCS-no-IF, Full ADCS) with McNemar & 15 figures."],
+        ["Cloud & Enterprise", "Railway + SIEM + PostgreSQL", "Live Railway deployment, Splunk/Webhook SIEM, S3/GCS decoys, NGINX sidecar."],
         ["Visual Diagrams", "18 Diagrams Complete", "All 18 high-resolution 200 DPI technical diagrams generated and embedded."],
-        ["Canary Tripwire", "End-to-End Verified", "Decoy_Canary_Vault/ files trigger /canary/trigger via physical File Explorer."]
+        ["Canary Tripwire", "End-to-End Verified", "Decoy_Canary_Vault/ & SandboxManager lures trigger /canary/trigger & auto-block."]
     ]
     add_styled_table(doc, signoff_headers, signoff_rows)
     
     add_paragraph(
         doc,
-        "Handbook Generation Date: October 21, 2026 | Project Classification: SY_G7 Academic Engineering Prototype."
+        "Handbook Generation Date: December 11, 2026 | Project Classification: ADCS Vpro2.0 Engineering & Research Release."
     )
 
 
@@ -126,9 +128,9 @@ def build_master_handbook(output_path="docs/ADCS_Master_Project_Handbook.docx"):
     
     metadata = {
         "title": "ADAPTIVE CYBER DECEPTION SYSTEM (ADCS)",
-        "subtitle": "Master Project Handbook, Architecture Blueprint & Patent Defense Guide",
-        "version": "1.0-Master",
-        "date": "October 2026"
+        "subtitle": "Master Project Handbook, Vpro2.0 Architecture & Research Defense Guide",
+        "version": "2.0-Final",
+        "date": "December 2026"
     }
     
     print("[*] Generating Cover Page...")

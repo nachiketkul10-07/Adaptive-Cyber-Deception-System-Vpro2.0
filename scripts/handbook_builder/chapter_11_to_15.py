@@ -221,7 +221,12 @@ def build_chapter_14(doc):
     add_bullet(doc, "Provides administrator tools for user creation, role assignment, account lockout, and manual trust score adjustment.", bold_prefix="4. User Administration (UsersView.tsx): ")
     add_bullet(doc, "Enables real-time dynamic tuning of the 8 risk factor weights and deception boundaries without requiring server restarts.", bold_prefix="5. System Settings & Policy Editor (SettingsView.tsx): ")
     add_bullet(doc, "Displays the SHA-256 cryptographically chained audit trail, featuring a one-click 'Verify Chain Integrity' button that audits every historical record.", bold_prefix="6. Cryptographic Audit Viewer (AuditView.tsx): ")
-    add_bullet(doc, "A dedicated, 5-step guided walkthrough modal providing examiners and evaluators with step-by-step instructions to demonstrate legitimate access, anomalous access, canary detonation, and forensic audit verification.", bold_prefix="7. Interactive Demo Walkthrough (DemoWalkthroughModal.tsx): ")
+    add_bullet(doc, "Computer-to-computer HTML5 Canvas simulator (LiveSimulatorView.tsx) executing 9 real-engine ADCS scenarios including cross-department approval timers, sandbox trap auto-blocks, and same-department geo/off-hours risk.", bold_prefix="7. Live Computer-to-Computer Simulator (LiveSimulatorView.tsx): ")
+
+    add_heading_2(doc, "14.3 Vpro2.0 UI, Geolocation Mapping & Zero-Lag Performance")
+    add_bullet(doc, "Unified 'Emerald Sentinel' cyber theme with instant Light/Dark mode toggling, collapsible desktop/mobile sidebar, and zero-render DOM-ref orbiting radar cursor (CyberCursorReticle.tsx).", bold_prefix="Emerald Sentinel Theme & Smooth Navigation: ")
+    add_bullet(doc, "Interactive OpenStreetMap + Leaflet user locations map (UserLocationsMap.tsx) using direct Esri CDN dark/light map tiles, Fit All bounds, and true viewport Full Screen portal mode.", bold_prefix="OpenStreetMap Live User Locations: ")
+    add_bullet(doc, "Eagerly bundled portal routes in AppRouter.tsx eliminate lazy-chunk loading stalls and spinner flashes when switching between menubar options.", bold_prefix="Instant Menubar Transitions: ")
 
 
 def build_chapter_15(doc):
@@ -273,3 +278,8 @@ def build_chapter_15(doc):
         "- adcs_backup.db: 91B7B81FC1FFCE3F41113C2AA9F1FC8A9E2604AE7F4FB03623D10A7158FC5B66",
         callout_type="tip"
     )
+
+    add_heading_2(doc, "15.2 Enterprise Database, SIEM & Distributed Storage Integrations")
+    add_bullet(doc, "Supports seamless switching between SQLite WAL (local/single-node) and PostgreSQL (SQLAlchemy / psycopg / asyncpg) for multi-worker production deployments.", bold_prefix="PostgreSQL Production Driver: ")
+    add_bullet(doc, "Automated external alert dispatching to Splunk HEC, Elasticsearch, and Slack/Discord/PagerDuty webhooks whenever high-risk or sandbox events occur.", bold_prefix="External SIEM & Webhooks: ")
+    add_bullet(doc, "S3/GCS cloud storage adapter enables distributed application instances to share generated decoy and modified artifacts consistently.", bold_prefix="Distributed Decoy Storage: ")

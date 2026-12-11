@@ -68,11 +68,12 @@ def build_chapter_01(doc):
     
     headers = ["Domain", "In-Scope Capabilities", "Out-of-Scope Exclusions"]
     rows = [
-        ["Authentication", "Argon2id/bcrypt password hashing, TOTP MFA (RFC 6238), session lifecycle, first-time onboarding", "Hardware FIDO2/WebAuthn tokens, biometric authentication"],
-        ["Deception Engine", "Dynamic file mutation (JSON, TXT, PDF watermarking), canary beacons, honey-credentials", "Full OS-level honeypot virtualization, dynamic binary kernel emulation"],
-        ["Risk Assessment", "8-factor weighted algorithmic risk model, EWMA trust discount, dynamic thresholding", "Deep learning black-box neural networks requiring massive offline training sets"],
-        ["Forensic Audit", "Cryptographic SHA-256 hash chaining, broken-chain detection, exportable audit trail", "Distributed blockchain consensus nodes (unnecessary overhead for local enterprise audits)"],
-        ["Persistence", "SQLite with WAL (Write-Ahead Logging) mode, ACID transactions, relational integrity", "Distributed multi-region NoSQL clusters (unnecessary for academic single-node prototype)"]
+        ["Authentication & Geo", "Argon2id password hashing, TOTP MFA (RFC 6238), mandatory geolocation gate across all 3 roles, OpenStreetMap live tracking", "Hardware FIDO2/WebAuthn tokens, biometric authentication"],
+        ["Deception & Sandbox", "Watermark-free realistic value substitution (TXT, CSV, PDF, DOCX, XLSX), invisible metadata Trace IDs, SandboxManager honeytoken lures & auto-block", "Full OS-level hypervisor VM sandboxing, dynamic kernel binary emulation"],
+        ["Risk & ML Detection", "Contextual risk engine + Isolation Forest anomaly detector, EWMA trust discount, Admin unblock safety-score risk multiplier", "Large-scale deep neural networks requiring GPU clusters"],
+        ["Approval & Containment", "Static RBAC pre-gate, cross-department pending Admin Approval timer (first 2 expired attempts serve realistic modified data with Trace ID)", "Automated external HR/ticketing ERP approvals"],
+        ["Forensic Audit & SIEM", "Cryptographic SHA-256/HMAC hash chaining, broken-chain detection, Splunk/Elasticsearch/Slack/Discord/PagerDuty SIEM dispatching", "Distributed blockchain consensus nodes"],
+        ["Persistence & Cloud", "SQLite WAL (local/dev) & PostgreSQL (SQLAlchemy/psycopg) production support, S3/GCS decoy storage, NGINX sidecar, Railway cloud deployment", "Multi-region active-active NoSQL clusters"]
     ]
     add_styled_table(doc, headers, rows, [Inches(1.2), Inches(2.7), Inches(2.6)])
 

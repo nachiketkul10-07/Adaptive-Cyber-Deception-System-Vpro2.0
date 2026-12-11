@@ -232,15 +232,17 @@ def test_live_simulation_endpoint_runs_all_and_single_scenarios(admin_context):
     denied = user_client.post("/simulation/run", json={"scenario_id": "ALL"}, headers=user_headers)
     assert denied.status_code == 403
 
-    # Run all 7 scenarios
+    # Run all 9 scenarios
     resp_all = admin_client.post("/simulation/run", json={"scenario_id": "ALL"}, headers=admin_headers)
     assert resp_all.status_code == 200
     body_all = resp_all.json()
-    assert body_all["count"] == 7
+    assert body_all["count"] == 9
     ids = [s["id"] for s in body_all["scenarios"]]
     assert "normal_original" in ids
     assert "sandbox_trap_autoblock" in ids
     assert "unblock_safety_multiplier" in ids
+    assert "cross_dept_timer_trace" in ids
+    assert "same_dept_behavioral_geo" in ids
 
     # Run a single selected scenario
     resp_one = admin_client.post(

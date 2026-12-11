@@ -243,6 +243,26 @@ def build_chapter_08(doc):
     add_bullet(doc, "Indicates the user had legitimate reasons for anomalous access (e.g., an approved emergency maintenance window). Trust is restored: T = min(1.0, T + 0.25).", bold_prefix="2. FALSE_POSITIVE: ")
     add_bullet(doc, "Indicates an unusual but non-malicious event. Trust remains unchanged, but behavioral baselines are adjusted.", bold_prefix="3. BENIGN_ANOMALY: ")
 
+    add_heading_2(doc, "8.4 Controlled Sandbox Containment & Admin Unblock Safety Multiplier")
+    add_paragraph(
+        doc,
+        "When an authenticated session triggers a DECOY response or critical Isolation Forest anomaly, ADCS silently transitions "
+        "the user's session into a controlled SANDBOXED state managed by SandboxManager (src/adcs/deception/sandbox_manager.py). "
+        "Inside the sandbox, subsequent requests receive synthetic trap lures and honeytoken files. Any interaction with a sandbox "
+        "trap lure proves malicious intent, logs a forensic Trace ID to SIEM/Audit, revokes active sessions, and auto-blocks the account."
+    )
+    add_paragraph(
+        doc,
+        "To prevent premature trust restoration, administrators cannot blindly unblock a blocked user: they must submit a documented "
+        "justification and unblock category (e.g., VERIFIED_FALSE_POSITIVE or PROVISIONAL_SUPERVISED_ACCESS). Based on the assigned "
+        "safety_score in [0.0, 1.0], ADCS applies a persistent post-unblock risk multiplier on future requests:"
+    )
+    add_math_box(
+        doc,
+        "unblock_multiplier = 1.0 + (1.0 - safety_score) * 0.40",
+        "Provisional unblock multiplier: a low-confidence safety_score (e.g., 0.35) yields a 1.26x future risk boost."
+    )
+
 
 def build_chapter_09(doc):
     add_heading_1(doc, "Chapter 9: Three-Tier Deception Engine & File Mutation")
@@ -334,6 +354,29 @@ def build_chapter_09(doc):
         "Upon receipt of this request, the server executes three atomic actions: (1) updates the 'trace_records' table with the detonation "
         "timestamp and attacker IP, (2) generates a critical severity Security Alert on the dashboard, and (3) immediately slashes the "
         "associated user account's trust score."
+    )
+
+    add_heading_2(doc, "9.4 Watermark-Free Realistic Value Substitution, Invisible Trace IDs & Approval Timer")
+    add_paragraph(
+        doc,
+        "In Vpro2.0, the Deception Engine eliminates obvious '[REDACTED]' strings and visible watermarks from MODIFIED and DECOY outputs. "
+        "Across TXT, CSV, PDF, DOCX, and XLSX formats, sensitive salaries, tokens, and PII are replaced with realistic, structurally valid "
+        "synthetic values (preserving column hierarchies and formatting) so an adversary cannot easily distinguish modified files from originals."
+    )
+    add_bullet(
+        doc,
+        "Every modified or decoy document carries an invisible, request-associated Trace ID (e.g., TRACE-...) embedded inside file metadata. "
+        "Analysts and Admins can upload any suspected leaked document to the 'Inspect Leaked File (Metadata Trace)' tool to attribute the exact "
+        "user, session, and timestamp of the leak.",
+        bold_prefix="Invisible Metadata Trace ID: "
+    )
+    add_bullet(
+        doc,
+        "Cross-department file access requests first enter a configurable Admin Approval countdown timer. While running, ADCS evaluates trust and "
+        "department scope. If the timer expires without admin approval, cross-department requests automatically escalate to high risk and the "
+        "first two attempts deliver realistic MODIFIED files stamped with an invisible metadata Trace ID. Same-department requests are evaluated "
+        "continuously on OpenStreetMap GPS drift, request burst frequency, off-hours local time, and new machine fingerprints.",
+        bold_prefix="Cross-Department Approval Timer Workflow: "
     )
 
 

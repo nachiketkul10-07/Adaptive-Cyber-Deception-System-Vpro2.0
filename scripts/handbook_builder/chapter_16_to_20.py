@@ -103,6 +103,10 @@ def build_chapter_17(doc):
     add_bullet(doc, "http://localhost:8000/docs (Interactive Swagger OpenAPI Documentation)", bold_prefix="Backend API Gateway: ")
     add_bullet(doc, "http://localhost:8000/health (Real-time database and service health check)", bold_prefix="Health Endpoint: ")
 
+    add_heading_2(doc, "17.3 Cloud Production Deployment (Railway) & NGINX Sidecar")
+    add_bullet(doc, "Containerized via Dockerfile and auto-deployed from GitHub main to Railway (https://adcs-app-production.up.railway.app), serving the compiled React SPA and FastAPI backend over HTTPS with /health monitoring.", bold_prefix="Railway Cloud Deployment: ")
+    add_bullet(doc, "Includes deployment/nginx-sidecar.conf and compose.yaml to demonstrate inline HTTP/SMB reverse-proxy interception in front of protected file services.", bold_prefix="NGINX Reverse-Proxy Sidecar: ")
+
 
 def build_chapter_18(doc):
     add_heading_1(doc, "Chapter 18: Verification, Testing & Evaluation Framework")
@@ -128,11 +132,11 @@ def build_chapter_18(doc):
     
     test_headers = ["Testing Tier", "Test Runner / Tool", "Total Tests / Files", "Result & Status", "Scope of Coverage"]
     test_rows = [
-        ["Backend Unit & API", "pytest 8.x", "200 Tests", "200 Passed (0 Failures)", "Risk math, EWMA trust, deception tiers, canary tokens, auth, RBAC, hash chain."],
-        ["Frontend Unit Tests", "vitest 3.x", "46 Tests", "46 Passed (0 Failures)", "Component rendering, user login, alert cards, modal navigation, token storage."],
-        ["Static Code Linting", "oxlint", "115 TypeScript Files", "0 Errors, 0 Warnings", "Clean JavaScript/TypeScript syntax, import resolution, no unused variables."],
+        ["Backend Unit & API", "pytest 9.x", "238 Tests Collected", "Core, Sandbox, Simulator, Auth, RBAC", "Risk math, Isolation Forest, EWMA trust, sandbox containment, 9-scenario simulator, MFA, HMAC audit."],
+        ["Frontend Unit Tests", "vitest 5.x", "55 Tests (17 Files)", "55 Passed (0 Failures)", "Components, auth/MFA, users/OSM map, alerts, settings, 9-scenario live simulator, topbar."],
         ["Type Safety Audit", "tsc -b (TypeScript)", "Entire frontend codebase", "0 Compilation Errors", "Strict type safety, interface conformance across API response models."],
-        ["Production Build", "vite build", "Full SPA Bundle", "Build Success (dist/)", "Zero bundle errors, optimized asset compression, tree-shaking verified."]
+        ["Production Build", "vite build", "Full SPA Bundle", "Build Success (dist/)", "Zero bundle errors, optimized asset compression, tree-shaking verified."],
+        ["Research Evaluation", "experiments/adcs_research_evaluation/", "1,200 Synthetic + 1,200 CERT", "15 Figures & 3-Way Audit", "Fixed Baseline vs. ADCS-no-IF vs. Full ADCS, McNemar's test, paired bootstrap CIs, latency & containment."]
     ]
     add_styled_table(doc, test_headers, test_rows, [Inches(1.2), Inches(1.3), Inches(1.1), Inches(1.4), Inches(1.5)])
     
@@ -159,17 +163,17 @@ def build_chapter_19(doc):
         "an in-browser interactive walkthrough and a physical Windows File Explorer canary tripwire."
     )
     
-    add_heading_2(doc, "19.1 Method A: The In-Browser Interactive Walkthrough")
+    add_heading_2(doc, "19.1 Method A: The 9-Scenario Computer-to-Computer Live Simulator")
     add_paragraph(
         doc,
-        "The React frontend includes an 'Interactive Demo' button located on the top navigation bar and on the Files page. "
-        "Clicking this button opens DemoWalkthroughModal.tsx, which guides the presenter through five structured steps:"
+        "Analysts and Administrators can open the 'Live Simulator' tab (LiveSimulatorView.tsx) to execute 9 real-engine scenarios "
+        "powered by POST /api/v1/simulation/run (src/adcs/api/live_simulator.py). An HTML5 Canvas visualizes packet flow between "
+        "the outside User Computer and the internal ADCS Server across every pipeline stage:"
     )
-    add_bullet(doc, "Authenticate as admin or standard user, demonstrating clean login and TOTP MFA verification.", bold_prefix="Step 1 (Authentication): ")
-    add_bullet(doc, "Download 'Corporate_Financial_Forecast.xlsx' during normal parameters, confirming original file delivery.", bold_prefix="Step 2 (Original Tier): ")
-    add_bullet(doc, "Simulate anomalous context (adjust risk slider or change time), demonstrating Tier 2 watermarking and data masking.", bold_prefix="Step 3 (Modified Tier): ")
-    add_bullet(doc, "Trigger Tier 3 decoy generation, download the canary-seeded asset, and observe the immediate alert on the dashboard.", bold_prefix="Step 4 (Decoy & Alert): ")
-    add_bullet(doc, "Navigate to the Audit page and click 'Verify Hash Chain', demonstrating green cryptographic verification.", bold_prefix="Step 5 (Audit Chain): ")
+    add_bullet(doc, "1. Normal Access (ORIGINAL) & 2. RBAC Violation (HTTP 403 DENIED_RBAC before deception).", bold_prefix="Baseline & Static Gate: ")
+    add_bullet(doc, "3. Context Drift (watermark-free MODIFIED) & 4. Isolation Forest Anomaly (DECOY + silent SANDBOXED trap).", bold_prefix="Adaptive Deception: ")
+    add_bullet(doc, "5. Sandbox Trap Lure (auto-block & session revocation) & 6. Admin Unblock Safety Score (0.35 -> 1.26x risk multiplier).", bold_prefix="Containment & Recovery: ")
+    add_bullet(doc, "7. Mandatory Location Gate (all 3 roles), 8. Cross-Dept Approval Timer -> Invisible Metadata Trace ID, & 9. Same-Dept Geo/Off-Hours.", bold_prefix="Geo & Timer Workflows: ")
     
     add_heading_2(doc, "19.2 Method B: Physical File Explorer Canary Tripwire (Decoy_Canary_Vault/)")
     add_paragraph(
@@ -281,5 +285,5 @@ def build_chapter_20(doc):
     add_bullet(doc, "System Architecture: FastAPI, React 19, SQLite WAL, and Subsystem Decoupling.", bold_prefix="Slide 3 (2:30 - 4:00): ")
     add_bullet(doc, "Mathematical Foundations: 8-Factor Risk Scoring, EWMA Trust, and Discount Modulation.", bold_prefix="Slide 4 (4:00 - 5:30): ")
     add_bullet(doc, "Live Demonstration: Physical File Explorer Canary Tripwire detonation & instant alert surfacing.", bold_prefix="Slide 5 (5:30 - 7:30): ")
-    add_bullet(doc, "Verification Metrics: 200 backend tests, 46 frontend tests, Oxlint, SHA-256 audit chaining.", bold_prefix="Slide 6 (7:30 - 9:00): ")
+    add_bullet(doc, "Verification Metrics: 238 backend pytest cases, 55 frontend Vitest tests, 1,200-request 3-way research evaluation, HMAC audit chaining.", bold_prefix="Slide 6 (7:30 - 9:00): ")
     add_bullet(doc, "Conclusion, Academic Contributions, and Q&A Defense.", bold_prefix="Slide 7 (9:00 - 10:00): ")
