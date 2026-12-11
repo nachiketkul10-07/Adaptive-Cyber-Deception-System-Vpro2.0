@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -2561,6 +2561,37 @@ def download_resolved_file_request(
 
     system_database.mark_file_access_request_downloaded(request_uuid)
     return FileResponse(path=str(target_path), filename=row["filename"])
+
+
+@app.get("/map-tiles/{z}/{x}/{y}.png", include_in_schema=False)
+def proxy_osm_tile(z: int, x: int, y: int):
+    """Same-origin OpenStreetMap tile proxy with compliant User-Agent (no API key needed)."""
+    import urllib.request
+
+    if not (0 <= z <= 19 and 0 <= x < (1 << z) and 0 <= y < (1 << z)):
+        raise HTTPException(status_code=400, detail="Invalid tile coordinates.")
+
+    urls = (
+        f"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    )
+    for idx, tile_url in enumerate(urls):
+        try:
+            req = urllib.request.Request(
+                tile_url,
+                headers={"User-Agent": "ADCS-Security-Monitor/1.0 (+https://adcs-app-production.up.railway.app)"},
+            )
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = resp.read()
+                media = resp.headers.get("Content-Type", "image/png" if idx == 0 else "image/jpeg")
+                return Response(
+                    content=data,
+                    media_type=media,
+                    headers={"Cache-Control": "public, max-age=86400"},
+                )
+        except Exception:
+            continue
+    raise HTTPException(status_code=502, detail="Map tile temporarily unavailable.")
 
 
 @app.post("/simulation/run")

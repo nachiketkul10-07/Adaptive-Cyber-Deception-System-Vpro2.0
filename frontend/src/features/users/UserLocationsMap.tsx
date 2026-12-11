@@ -37,7 +37,6 @@ export function UserLocationsMap({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
 
   const locatedUsers = useMemo(
@@ -62,41 +61,15 @@ export function UserLocationsMap({
         scrollWheelZoom: true,
       });
 
-      const isLight = document.documentElement.dataset.theme === "light";
-      const tileUrl = isLight
-        ? "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-        : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-
-      const tileLayer = L.tileLayer(tileUrl, {
+      L.tileLayer("/api/map-tiles/{z}/{x}/{y}.png", {
         attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: "abcd",
-        maxZoom: 20,
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 19,
       }).addTo(map);
 
       const group = L.layerGroup().addTo(map);
       mapRef.current = map;
-      tileLayerRef.current = tileLayer;
       layerGroupRef.current = group;
-
-      const observer = new MutationObserver(() => {
-        const nextIsLight = document.documentElement.dataset.theme === "light";
-        const nextUrl = nextIsLight
-          ? "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-          : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-        tileLayerRef.current?.setUrl(nextUrl);
-      });
-      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-
-      return () => {
-        observer.disconnect();
-        if (mapRef.current) {
-          mapRef.current.remove();
-          mapRef.current = null;
-          tileLayerRef.current = null;
-          layerGroupRef.current = null;
-        }
-      };
     } catch {
       // jsdom / headless test environments without full layout engine
     }
@@ -105,7 +78,6 @@ export function UserLocationsMap({
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
-        tileLayerRef.current = null;
         layerGroupRef.current = null;
       }
     };

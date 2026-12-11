@@ -58,6 +58,10 @@ textarea {
   background-size: auto, auto, 42px 42px, 42px 42px;
 }
 
+:root:not([data-theme="light"]) .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%);
+}
+
 /* Cyber Security Animations */
 @keyframes cyber-fade-up {
   from {
