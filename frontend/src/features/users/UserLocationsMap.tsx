@@ -30,6 +30,45 @@ function escapeHtml(raw: string): string {
     .replaceAll('"', "&quot;");
 }
 
+function attachThemeTiles(map: L.Map, isLight: boolean): L.Layer[] {
+  if (isLight) {
+    const street = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      {
+        attribution: "Tiles &copy; Esri &mdash; OpenStreetMap contributors",
+        maxZoom: 19,
+        keepBuffer: 4,
+        updateWhenIdle: false,
+        updateWhenZooming: false,
+      },
+    ).addTo(map);
+    return [street];
+  }
+
+  const darkBase = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    {
+      attribution: "Tiles &copy; Esri &mdash; Dark Gray Canvas",
+      maxZoom: 16,
+      keepBuffer: 4,
+      updateWhenIdle: false,
+      updateWhenZooming: false,
+    },
+  ).addTo(map);
+
+  const darkLabels = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    {
+      maxZoom: 16,
+      keepBuffer: 4,
+      updateWhenIdle: false,
+      updateWhenZooming: false,
+    },
+  ).addTo(map);
+
+  return [darkBase, darkLabels];
+}
+
 export function UserLocationsMap({
   users,
   focusedUsername,
@@ -39,7 +78,9 @@ export function UserLocationsMap({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileLayersRef = useRef<L.Layer[]>([]);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const hasAutoFittedRef = useRef(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const locatedUsers = useMemo(
@@ -61,9 +102,9 @@ export function UserLocationsMap({
       u.loginLocation!.longitude,
     ]);
     if (bounds.length === 1) {
-      map.setView(bounds[0], 15, { animate: false });
+      map.setView(bounds[0], 14, { animate: true });
     } else {
-      map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16, animate: false });
+      map.fitBounds(bounds, { padding: [52, 52], maxZoom: 15, animate: true });
     }
   }, [locatedUsers]);
 
@@ -86,22 +127,20 @@ export function UserLocationsMap({
     const el = containerRef.current;
     if (!el) return;
 
+    hasAutoFittedRef.current = false;
+
     try {
       const map = L.map(el, {
         center: [20.5937, 78.9629],
         zoom: 4,
         scrollWheelZoom: true,
-        zoomSnap: 0.5,
-        fadeAnimation: false,
+        zoomSnap: 1,
       });
 
-      L.tileLayer("/api/map-tiles/{z}/{x}/{y}.png", {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19,
-        keepBuffer: 4,
-        updateWhenIdle: true,
-      }).addTo(map);
+      tileLayersRef.current = attachThemeTiles(
+        map,
+        document.documentElement.dataset.theme === "light",
+      );
 
       L.control.scale({ imperial: false }).addTo(map);
 
@@ -109,14 +148,32 @@ export function UserLocationsMap({
       mapRef.current = map;
       layerGroupRef.current = group;
 
+      const observer = new MutationObserver(() => {
+        const currentMap = mapRef.current;
+        if (!currentMap) return;
+        for (const layer of tileLayersRef.current) {
+          currentMap.removeLayer(layer);
+        }
+        tileLayersRef.current = attachThemeTiles(
+          currentMap,
+          document.documentElement.dataset.theme === "light",
+        );
+      });
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+
       const timer = window.setTimeout(() => {
         map.invalidateSize();
       }, 40);
 
       return () => {
+        observer.disconnect();
         window.clearTimeout(timer);
         map.remove();
         mapRef.current = null;
+        tileLayersRef.current = [];
         layerGroupRef.current = null;
       };
     } catch {
@@ -181,16 +238,17 @@ export function UserLocationsMap({
       marker.bindPopup(popupHtml);
 
       if (focusedUsername && user.username === focusedUsername) {
-        map.setView(pos, 16, { animate: false });
+        map.setView(pos, 15, { animate: true });
         marker.openPopup();
       }
     }
 
-    if (!focusedUsername && bounds.length > 0) {
+    if (!focusedUsername && !hasAutoFittedRef.current && bounds.length > 0) {
+      hasAutoFittedRef.current = true;
       if (bounds.length === 1) {
-        map.setView(bounds[0], 15, { animate: false });
+        map.setView(bounds[0], 14, { animate: false });
       } else {
-        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16, animate: false });
+        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 15, animate: false });
       }
     }
   }, [locatedUsers, focusedUsername, isFullscreen]);
@@ -207,7 +265,7 @@ export function UserLocationsMap({
         <div className="flex items-center gap-2">
           <MapPin size={17} className="text-[color:var(--color-primary-500)]" />
           <h2 className="text-sm font-semibold text-[color:var(--color-text-primary)]">
-            OpenStreetMap Live User Locations ({locatedUsers.length} mapped)
+            Live User Locations Map ({locatedUsers.length} mapped)
           </h2>
         </div>
 
@@ -245,7 +303,7 @@ export function UserLocationsMap({
 
       <div
         ref={containerRef}
-        aria-label="OpenStreetMap user locations"
+        aria-label="Live user locations map"
         className={
           isFullscreen
             ? "min-h-0 w-full flex-1 overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
