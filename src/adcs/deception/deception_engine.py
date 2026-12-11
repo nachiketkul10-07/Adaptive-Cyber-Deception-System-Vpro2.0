@@ -7,10 +7,10 @@ from difflib import SequenceMatcher
 import random
 
 import hashlib
-
-
+import os
 import re
 import secrets
+import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -44,13 +44,6 @@ class DeceptionEngine:
             exist_ok=True
         )
         self.storage = storage
-
-    @staticmethod
-    def encode_invisible_trace(trace_id: str) -> str:
-        """Encode a trace_id using zero-width Unicode characters so it is invisible in text/CSV files."""
-        bits = "".join(f"{byte:08b}" for byte in trace_id.encode("utf-8"))
-        encoded = "".join("\u200b" if b == "0" else "\u200c" for b in bits)
-        return f"\u200d{encoded}\u200d"
 
     @staticmethod
     def decode_invisible_traces(text: str) -> list[str]:
@@ -129,8 +122,6 @@ class DeceptionEngine:
     def create_output_path(
         self,
         original_file,
-        response_mode,
-        trace_id
     ):
 
         original_path = Path(
@@ -140,29 +131,52 @@ class DeceptionEngine:
         extension = original_path.suffix
 
         original_name = original_path.stem
+        artifact_token = secrets.token_hex(8).upper()
 
-
-        if response_mode == "MODIFIED":
-
-            new_name = (
-                original_name
-                + "_MODIFIED_"
-                + trace_id
-                + extension
-            )
-
-
-        else:
-
-            new_name = (
-                original_name
-                + "_DECOY_"
-                + trace_id
-                + extension
-            )
-
+        new_name = f"{original_name}_{artifact_token}{extension}"
 
         return self.decoy_folder / new_name
+
+    def cached_decoy_path(self, original_file, cache_key):
+        if not re.fullmatch(r"[a-f0-9]{64}", cache_key):
+            raise ValueError("A valid stable-decoy cache key is required.")
+        cache_folder = self.decoy_folder / "stable"
+        cache_folder.mkdir(parents=True, exist_ok=True)
+        return cache_folder / f"{cache_key}{Path(original_file).suffix.lower()}"
+
+    @staticmethod
+    def persist_cached_decoy(generated_path, cached_path):
+        cached_path = Path(cached_path)
+        cached_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = cached_path.with_name(
+            f".{cached_path.name}.{secrets.token_hex(8)}.tmp"
+        )
+        try:
+            shutil.copyfile(generated_path, temporary_path)
+            os.replace(temporary_path, cached_path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
+    def copy_cached_decoy_for_delivery(self, cached_path, original_file):
+        delivery_path = self.create_output_path(original_file)
+        try:
+            shutil.copyfile(cached_path, delivery_path)
+        except BaseException:
+            delivery_path.unlink(missing_ok=True)
+            raise
+        return delivery_path
+
+    @staticmethod
+    def replace_delivery_with_cached(delivery_path, cached_path):
+        delivery_path = Path(delivery_path)
+        temporary_path = delivery_path.with_name(
+            f".{delivery_path.name}.{secrets.token_hex(8)}.tmp"
+        )
+        try:
+            shutil.copyfile(cached_path, temporary_path)
+            os.replace(temporary_path, delivery_path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
 
 
     # ========================================================
@@ -182,8 +196,6 @@ class DeceptionEngine:
 
         output_path = self.create_output_path(
             original_path,
-            "MODIFIED",
-            trace_id
         )
 
 
@@ -227,8 +239,6 @@ class DeceptionEngine:
 
         output_path = self.create_output_path(
             original_path,
-            "DECOY",
-            trace_id
         )
 
 
@@ -333,8 +343,6 @@ class DeceptionEngine:
         )
         if modified_content.strip() == content.strip() and content.strip():
             modified_content = self._synthesize_plain_text_variant(content, decoy=False)
-        modified_content += self.encode_invisible_trace(trace_id)
-
         with open(
             output_path,
             "w",
@@ -379,8 +387,6 @@ class DeceptionEngine:
 
         if decoy_content.strip() == content.strip() and content.strip():
             decoy_content = self._synthesize_plain_text_variant(content, decoy=True)
-        decoy_content += self.encode_invisible_trace(trace_id)
-
         with open(
             output_path,
             "w",
@@ -580,8 +586,8 @@ class DeceptionEngine:
             "language", "category", "contentStatus", "version",
         ):
             setattr(workbook.properties, property_name, "")
-        workbook.properties.keywords = f"adcs-ref:{trace_id}"
-        workbook.properties.identifier = trace_id
+        workbook.properties.keywords = ""
+        workbook.properties.identifier = ""
         workbook.save(output_path)
 
     @staticmethod
@@ -851,7 +857,6 @@ class DeceptionEngine:
             writer.writeheader()
             for transformed_row in transformed_rows:
                 writer.writerow(dict(zip(fieldnames, transformed_row)))
-            destination.write(self.encode_invisible_trace(trace_id))
 
     def transform_docx_file(self, original_path, output_path, trace_id, decoy=False):
         from docx import Document
@@ -880,8 +885,8 @@ class DeceptionEngine:
                     continue
                 visited_stories.add(part_name)
                 self._transform_docx_story(story, decoy, qn, visited_cells)
-        document.core_properties.comments = f"adcs-ref:{trace_id}"
-        document.core_properties.identifier = trace_id
+        document.core_properties.comments = ""
+        document.core_properties.identifier = ""
         document.save(output_path)
 
     @staticmethod
@@ -1116,7 +1121,7 @@ class DeceptionEngine:
                     page.apply_redactions(images=2, graphics=0, text=0)
 
             document.set_metadata({
-                "keywords": f"adcs-ref:{trace_id}",
+                "keywords": "",
                 "subject": "Corporate Document",
             })
             document.save(str(output_path), garbage=4, deflate=True, clean=True)
@@ -1238,12 +1243,6 @@ class DeceptionEngine:
             )
 
             file.write(
-                "Trace ID: "
-                + trace_id
-                + "\n"
-            )
-
-            file.write(
                 "Response Mode: MODIFIED\n"
             )
 
@@ -1302,12 +1301,6 @@ class DeceptionEngine:
             )
 
             file.write(
-                "Trace ID: "
-                + trace_id
-                + "\n"
-            )
-
-            file.write(
                 "Response Mode: DECOY\n"
             )
 
@@ -1324,10 +1317,4 @@ class DeceptionEngine:
             file.write(
                 "This is dynamically generated deceptive "
                 "content.\n"
-            )
-
-            file.write(
-                "Prototype trace marker: "
-                + trace_id
-                + "\n"
             )

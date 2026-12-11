@@ -344,6 +344,8 @@ class BehaviorDatabase:
 
             WHERE trace_id = ?
 
+            ORDER BY id DESC
+
             LIMIT 1
             """,
 

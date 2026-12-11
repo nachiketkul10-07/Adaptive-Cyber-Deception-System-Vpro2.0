@@ -35,6 +35,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
     environment:
       ADCS_DB_PATH: /var/lib/adcs/adcs.db
+      ADCS_DECOYS_PATH: /var/lib/adcs/decoys
       ADCS_ORIGINALS_PATH: /srv/adcs/protected
       ADCS_ENV: development
       ADCS_SECRET_KEY: ${ADCS_SECRET_KEY:?Set ADCS_SECRET_KEY in .env before starting}

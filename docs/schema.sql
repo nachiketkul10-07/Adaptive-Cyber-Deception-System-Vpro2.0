@@ -166,6 +166,10 @@ CREATE TABLE trace_records (
 
                 generated_filename TEXT NOT NULL,
 
+                generated_sha256 TEXT,
+
+                cache_key TEXT,
+
                 response_mode TEXT NOT NULL,
 
                 created_at TEXT NOT NULL,
@@ -173,6 +177,10 @@ CREATE TABLE trace_records (
                 status TEXT NOT NULL
 
             );
+
+CREATE UNIQUE INDEX idx_trace_records_cache_key
+    ON trace_records(cache_key)
+    WHERE cache_key IS NOT NULL;
 
 CREATE TABLE user_trust (
 

@@ -40,7 +40,9 @@ def test_concurrent_generated_artifacts_are_unique_and_cleaned(tmp_path):
     try:
         for path, trace_id in outputs:
             content = path.read_bytes()
-            assert trace_id.encode() in content
+            assert trace_id.encode() not in content
+            assert trace_id not in path.name
+            assert "_DECOY_" not in path.name
             assert content != source.read_bytes()
     finally:
         for path in paths:

@@ -308,6 +308,54 @@ feedback_engine = FeedbackEngine(
     trust_engine
 )
 
+def _validate_cached_decoy(cache_path: Path, cache_record: dict) -> None:
+    if (
+        not cache_path.is_file()
+        or not cache_record.get("generated_sha256")
+        or trace_database.sha256_file(cache_path) != cache_record["generated_sha256"]
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="The previously issued decoy is unavailable or failed integrity verification.",
+        )
+
+
+def _prepare_user_decoy(source_path: str | Path, username: str):
+    source_path = Path(source_path)
+    source_sha256 = trace_database.sha256_file(source_path)
+    cache_material = (
+        f"adcs-user-decoy-v1\0{username}\0{source_path.name}\0{source_sha256}"
+    ).encode("utf-8")
+    cache_key = trace_database.sha256_bytes(cache_material)
+    cache_path = deception_engine.cached_decoy_path(source_path, cache_key)
+    cache_record = trace_database.find_cached_decoy(cache_key)
+
+    if cache_record is not None:
+        _validate_cached_decoy(cache_path, cache_record)
+        delivery_path = deception_engine.copy_cached_decoy_for_delivery(
+            cache_path,
+            source_path,
+        )
+        return (
+            delivery_path,
+            cache_record["trace_id"],
+            cache_record["generated_sha256"],
+            cache_key,
+            cache_path,
+            True,
+        )
+
+    generated_path, trace_id = deception_engine.generate_decoy(source_path)
+    generated_sha256 = trace_database.sha256_file(generated_path)
+    return (
+        generated_path,
+        trace_id,
+        generated_sha256,
+        cache_key,
+        cache_path,
+        False,
+    )
+
 
 def _load_trust_context(username: str) -> tuple[float, dict]:
     """Load and validate persisted trust before evaluating an access request."""
@@ -695,6 +743,9 @@ def access_file(
         response_path = file_path
 
         trace_id = None
+        generated_sha256 = None
+        decoy_cache_key = None
+        stable_decoy_path = None
 
 
         # ====================================================
@@ -730,7 +781,14 @@ def access_file(
         elif response_mode == "DECOY":
 
             try:
-                decoy_path, trace_id = deception_engine.generate_decoy(file_path)
+                (
+                    decoy_path,
+                    trace_id,
+                    generated_sha256,
+                    decoy_cache_key,
+                    stable_decoy_path,
+                    _cache_hit,
+                ) = _prepare_user_decoy(file_path, request.username)
             except ValueError:
                 audit(request.username, "CONTENT_TRANSFORM_FAILED", request.filename, "No safe decoy response could be generated.", "FAILED")
                 raise HTTPException(status_code=503, detail="A safe decoy response is unavailable for this file type.")
@@ -748,6 +806,9 @@ def access_file(
 
                 detail="Unknown response mode."
             )
+
+        if trace_id is not None and generated_sha256 is None:
+            generated_sha256 = trace_database.sha256_file(response_path)
 
 
         # ----------------------------------------------------
@@ -819,11 +880,47 @@ def access_file(
         # Persist the decision event, trace, EW trust update, and audit record
         # atomically. Updated trust affects subsequent requests only.
         def persist_request_state(connection, persisted_event_id):
+            nonlocal trace_id, generated_sha256
+
             trust_engine.update_trust_from_risk(
                 request.username,
                 risk_score,
                 connection=connection,
             )
+            if decoy_cache_key is not None:
+                cached = trace_database.find_cached_decoy(
+                    decoy_cache_key,
+                    connection=connection,
+                )
+                if cached is None:
+                    deception_engine.persist_cached_decoy(
+                        response_path,
+                        stable_decoy_path,
+                    )
+                    trace_database.save_trace(
+                        trace_id,
+                        request.username,
+                        file_path.name,
+                        file_path.name,
+                        response_mode,
+                        connection=connection,
+                        generated_sha256=generated_sha256,
+                        cache_key=decoy_cache_key,
+                    )
+                else:
+                    _validate_cached_decoy(stable_decoy_path, cached)
+                    if trace_id != cached["trace_id"]:
+                        deception_engine.replace_delivery_with_cached(
+                            response_path,
+                            stable_decoy_path,
+                        )
+                        trace_id = cached["trace_id"]
+                        generated_sha256 = cached["generated_sha256"]
+                        connection.execute(
+                            "UPDATE access_events SET trace_id = ? WHERE id = ?",
+                            (trace_id, persisted_event_id),
+                        )
+
             if response_mode == "DECOY" and not is_sandboxed:
                 system_database.set_user_sandboxed(request.username, connection=connection)
                 system_database.record_sandbox_activity(
@@ -836,7 +933,7 @@ def access_file(
                     source_ip=client_ip,
                     connection=connection,
                 )
-            if trace_id is not None:
+            if trace_id is not None and decoy_cache_key is None:
                 trace_database.save_trace(
                     trace_id,
                     request.username,
@@ -844,6 +941,7 @@ def access_file(
                     response_path.name,
                     response_mode,
                     connection=connection,
+                    generated_sha256=generated_sha256,
                 )
             audit(
                 actor=request.username,
@@ -910,7 +1008,7 @@ def access_file(
         response_class = GeneratedArtifactResponse if generated_response_path is not None else FileResponse
         return response_class(
             path=response_path,
-            filename=response_path.name,
+            filename=file_path.name,
             headers=headers,
         )
 
@@ -1542,26 +1640,34 @@ def check_trace_file(
     except Exception as exc:
         raise HTTPException(status_code=422, detail="Invalid base64 file content.") from exc
 
+    matching_traces = trace_database.find_traces_by_sha256(
+        TraceDatabase.sha256_bytes(raw_bytes)
+    )
+    if matching_traces:
+        detection = check_trace(
+            TraceCheckRequest(
+                content="\n".join(trace["trace_id"] for trace in matching_traces)
+            ),
+            current_user,
+        )
+        if detection["detected"]:
+            detection["matched_by"] = "exact_file_sha256"
+        return detection
+
     trace_ids = DeceptionEngine.extract_trace_ids_from_bytes(request.filename, raw_bytes)
     if not trace_ids:
-        return {"detected": False, "message": "No registered ADCS trace ID detected in file metadata or content."}
+        return {
+            "detected": False,
+            "message": "No registered file fingerprint or legacy trace marker detected.",
+        }
 
-    matched_alerts = []
-    for tid in trace_ids:
-        res = trace_monitor.check_text(tid)
-        if res:
-            rec = res[0]["record"]
-            matched_alerts.append({
-                "trace_id": tid,
-                "username": rec.get("username"),
-                "original_filename": rec.get("original_filename"),
-                "generated_filename": rec.get("generated_filename"),
-                "response_mode": rec.get("response_mode"),
-                "status": rec.get("status"),
-            })
-    if not matched_alerts:
-        return {"detected": False, "message": "No registered ADCS trace ID detected in file metadata or content."}
-    return {"detected": True, "alerts": matched_alerts}
+    detection = check_trace(
+        TraceCheckRequest(content="\n".join(trace_ids)),
+        current_user,
+    )
+    if detection["detected"]:
+        detection["matched_by"] = "legacy_embedded_trace"
+    return detection
 
 
 @app.post("/trace/check")
@@ -2120,25 +2226,72 @@ def _resolve_file_request_if_expired(row: dict) -> dict:
 
     trace_id = None
     generated_path = None
+    generated_sha256 = None
+    decoy_cache_key = None
+    stable_decoy_path = None
     if file_path is not None and file_path.is_file():
         if response_mode == "MODIFIED":
             out_path, trace_id = deception_engine.generate_modified_file(str(file_path))
             generated_path = str(out_path)
         elif response_mode == "DECOY":
-            out_path, trace_id = deception_engine.generate_decoy(str(file_path))
-            generated_path = str(out_path)
+            (
+                out_path,
+                trace_id,
+                generated_sha256,
+                decoy_cache_key,
+                stable_decoy_path,
+                cache_hit,
+            ) = _prepare_user_decoy(file_path, username)
+            cache_connection = sqlite3.connect(system_database.database_path)
+            try:
+                cache_connection.execute("BEGIN IMMEDIATE")
+                cached = trace_database.find_cached_decoy(
+                    decoy_cache_key,
+                    connection=cache_connection,
+                )
+                if cached is not None:
+                    _validate_cached_decoy(stable_decoy_path, cached)
+                    trace_id = cached["trace_id"]
+                    generated_sha256 = cached["generated_sha256"]
+                else:
+                    if cache_hit:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="The previously issued decoy record is unavailable.",
+                        )
+                    deception_engine.persist_cached_decoy(out_path, stable_decoy_path)
+                    trace_database.save_trace(
+                        trace_id,
+                        username,
+                        filename,
+                        filename,
+                        response_mode,
+                        connection=cache_connection,
+                        generated_sha256=generated_sha256,
+                        cache_key=decoy_cache_key,
+                    )
+                cache_connection.commit()
+            except Exception:
+                cache_connection.rollback()
+                raise
+            finally:
+                cache_connection.close()
+            out_path.unlink(missing_ok=True)
+            generated_path = str(stable_decoy_path)
             system_database.set_user_sandboxed(username)
         else:
             generated_path = str(file_path)
 
-    if trace_id:
+    if trace_id and response_mode == "MODIFIED":
         trace_database.save_trace(
             trace_id,
             username,
             filename,
             Path(generated_path).name if generated_path else filename,
             response_mode,
+            generated_sha256=trace_database.sha256_file(generated_path),
         )
+    if trace_id:
         if response_mode in {"MODIFIED", "DECOY"}:
             alert_database.create_alert(
                 alert_type="CROSS_DEPT_TIMEOUT_DECEPTION" if cross_dept else f"TIMEOUT_{response_mode}_ISSUED",

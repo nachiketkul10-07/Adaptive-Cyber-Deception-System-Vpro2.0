@@ -5,6 +5,8 @@ import pytest
 import os
 import sqlite3
 import threading
+import base64
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -787,6 +789,7 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
     response = client.post("/files/access", json={"filename": filename}, headers=headers)
     assert response.status_code == 200
     assert response.headers["X-ADCS-Response-Mode"] == mode
+    assert mode.lower() not in response.headers.get("content-disposition", "").lower()
     assert response.content != original
     trace_id = response.headers["X-ADCS-Trace-ID"]
     assert trace_id.startswith("ADCS-")
@@ -802,6 +805,17 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
 
     if mode == "DECOY":
         trust_before_detection = api_main.trust_engine.get_trust(username)
+        tampered_detection = client.post(
+            "/trace/check-file",
+            json={
+                "filename": filename,
+                "content_base64": base64.b64encode(response.content + b" altered").decode("ascii"),
+            },
+            headers=headers,
+        )
+        assert tampered_detection.status_code == 200
+        assert tampered_detection.json()["detected"] is False
+
         with monkeypatch.context() as failure_patch:
             def fail_trace_audit(*args, **kwargs):
                 if kwargs.get("action") == "TRACE_DETECTED":
@@ -809,7 +823,12 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
 
             failure_patch.setattr(api_main, "audit", fail_trace_audit)
             failed_detection = client.post(
-                "/trace/check", json={"content": response.content.decode("utf-8")}, headers=headers
+                "/trace/check-file",
+                json={
+                    "filename": filename,
+                    "content_base64": base64.b64encode(response.content).decode("ascii"),
+                },
+                headers=headers,
             )
             assert failed_detection.status_code == 503
         assert api_main.alert_database.get_alert_by_trace_id(trace_id) is None
@@ -819,9 +838,17 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
         )
         assert api_main.trust_engine.get_trust(username) == trust_before_detection
 
-        detection = client.post("/trace/check", json={"content": response.content.decode("utf-8")}, headers=headers)
+        detection = client.post(
+            "/trace/check-file",
+            json={
+                "filename": filename,
+                "content_base64": base64.b64encode(response.content).decode("ascii"),
+            },
+            headers=headers,
+        )
         assert detection.status_code == 200, detection.text
         assert detection.json()["detected"] is True
+        assert detection.json()["matched_by"] == "exact_file_sha256"
         trace_feedback = [
             item for item in api_main.feedback_database.get_all_feedback()
             if item["trace_id"] == trace_id
@@ -830,7 +857,14 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
         trust_after_detection = api_main.trust_engine.get_trust(username)
         assert trust_after_detection < 0.5
 
-        duplicate_detection = client.post("/trace/check", json={"content": response.content.decode("utf-8")}, headers=headers)
+        duplicate_detection = client.post(
+            "/trace/check-file",
+            json={
+                "filename": filename,
+                "content_base64": base64.b64encode(response.content).decode("ascii"),
+            },
+            headers=headers,
+        )
         assert duplicate_detection.status_code == 200
         assert duplicate_detection.json()["alerts"][0]["duplicate"] is True
         trace_feedback = [
@@ -891,7 +925,7 @@ def test_generated_response_is_unique_traced_persisted_and_cleaned(analyst_file_
             assert unavailable_history.status_code == 503
 
 
-def test_concurrent_authenticated_file_requests_have_independent_traces_and_cleanup(analyst_file_context, monkeypatch):
+def test_concurrent_authenticated_file_requests_share_stable_decoy_and_cleanup(analyst_file_context, monkeypatch):
     client, username, filename, original, headers = analyst_file_context
     generated_paths = []
     path_lock = threading.Lock()
@@ -922,11 +956,13 @@ def test_concurrent_authenticated_file_requests_have_independent_traces_and_clea
 
     assert all(response.status_code == 200 for response in responses)
     trace_ids = [response.headers["X-ADCS-Trace-ID"] for response in responses]
-    assert len(set(trace_ids)) == 4
-    assert all(trace_id.encode() in response.content for trace_id, response in zip(trace_ids, responses))
+    assert len(set(trace_ids)) == 1
+    assert all(trace_id.encode() not in response.content for trace_id, response in zip(trace_ids, responses))
+    assert all(trace_id not in response.headers.get("content-disposition", "") for trace_id, response in zip(trace_ids, responses))
+    assert len({response.content for response in responses}) == 1
     assert all(response.content != original for response in responses)
-    assert len(generated_paths) == 4
-    assert len(set(generated_paths)) == 4
+    assert 1 <= len(generated_paths) <= 4
+    assert len(set(generated_paths)) == len(generated_paths)
     assert all(not path.exists() for path in generated_paths)
 
     request_events = [
@@ -936,3 +972,83 @@ def test_concurrent_authenticated_file_requests_have_independent_traces_and_clea
     assert len(request_events) == 4
     assert len({event["request_id"] for event in request_events}) == 4
     assert {event["trace_id"] for event in request_events} == set(trace_ids)
+
+
+def test_decoy_is_stable_per_user_and_source_file(monkeypatch):
+    filename = f"shared-resource-{os.getpid()}.txt"
+    source_path = Path(os.environ["ADCS_ORIGINALS_PATH"]) / filename
+    source_path.write_text("Name: Alex Example\nSalary: 92000\n", encoding="utf-8")
+    api_main.system_database.add_file(
+        filename,
+        "IT",
+        0.9,
+        "TXT",
+        access_scope="ALL",
+    )
+    modes = iter(("DECOY", "DECOY", "ORIGINAL"))
+    monkeypatch.setattr(
+        api_main.policy_engine,
+        "evaluate",
+        lambda *_args, **_kwargs: {
+            "response_mode": next(modes),
+            "policy": "STABLE_DECOY_TEST",
+            "reason": "Exercise per-user decoy reuse.",
+        },
+    )
+
+    clients = []
+    usernames = [f"stable_decoy_{uuid.uuid4().hex[:10]}" for _ in range(2)]
+    for username in usernames:
+        create_user_with_credentials(
+            username,
+            "USER",
+            "IT",
+            "test-device",
+            "test-location",
+            "Stable-Decoy-Test-Password-27!",
+        )
+        client = TestClient(app)
+        login = client.post(
+            "/auth/login",
+            json={
+                "username": username,
+                "password": "Stable-Decoy-Test-Password-27!",
+            },
+        )
+        assert login.status_code == 200
+        clients.append((client, {"X-ADCS-CSRF": client.get("/auth/csrf").json()["csrf_token"]}))
+
+    first = clients[0][0].post(
+        "/files/access",
+        json={"filename": filename},
+        headers=clients[0][1],
+    )
+    other_user = clients[1][0].post(
+        "/files/access",
+        json={"filename": filename},
+        headers=clients[1][1],
+    )
+    repeated = clients[0][0].post(
+        "/files/access",
+        json={"filename": filename},
+        headers=clients[0][1],
+    )
+
+    assert first.status_code == other_user.status_code == repeated.status_code == 200, (
+        first.text,
+        other_user.text,
+        repeated.text,
+    )
+    assert first.content == repeated.content
+    assert first.content != other_user.content
+    events = [
+        event for event in api_main.behavior_database.get_all_events()
+        if event["filename"] == filename and event["username"] in usernames
+    ]
+    first_user_events = [event for event in events if event["username"] == usernames[0]]
+    second_user_events = [event for event in events if event["username"] == usernames[1]]
+    assert len(first_user_events) == 2
+    assert len({event["trace_id"] for event in first_user_events}) == 1
+    assert len({event["request_id"] for event in first_user_events}) == 2
+    assert len(second_user_events) == 1
+    assert first_user_events[0]["trace_id"] != second_user_events[0]["trace_id"]

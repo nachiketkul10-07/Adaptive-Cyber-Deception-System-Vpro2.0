@@ -257,7 +257,7 @@ def test_live_simulation_endpoint_runs_all_and_single_scenarios(admin_context):
     assert resp_bad.status_code == 422
 
 
-def test_timed_approval_cross_dept_high_risk_and_invisible_metadata_trace(admin_context):
+def test_timed_approval_cross_dept_high_risk_and_exact_file_fingerprint_trace(admin_context):
     import base64
     import sqlite3
     from datetime import datetime, timedelta, timezone

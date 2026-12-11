@@ -58,6 +58,8 @@ def test_csv_transforms_preserve_columns_rows_and_add_distinct_trace(tmp_path):
     assert decoy_rows[0]["salary"] != "72000"
     assert "ADCS_TRACE_ID" not in modified_rows[0]
     assert "ADCS_TRACE_ID" not in decoy_rows[0]
+    assert modified_trace.encode() not in modified.read_bytes()
+    assert decoy_trace.encode() not in decoy.read_bytes()
 
 
 @pytest.mark.parametrize("suffix", [".csv", ".xlsx", ".docx"])
@@ -109,7 +111,13 @@ def test_decoys_preserve_role_and_salary_order(tmp_path, monkeypatch, suffix):
         ),
     )
 
-    decoy, _ = engine.generate_decoy(source)
+    decoy, trace_id = engine.generate_decoy(source)
+    assert trace_id not in decoy.name
+    if suffix in {".xlsx", ".docx"}:
+        with ZipFile(decoy) as package:
+            assert all(trace_id.encode() not in package.read(name) for name in package.namelist())
+    else:
+        assert trace_id.encode() not in decoy.read_bytes()
     if suffix == ".csv":
         with decoy.open(encoding="utf-8", newline="") as stream:
             generated_rows = [
@@ -157,6 +165,10 @@ def test_docx_transform_preserves_table_schema_and_masks_sensitive_cells(tmp_pat
     assert parsed.tables[0].rows[1].cells[0].text == "Ari"
     assert parsed.tables[0].rows[1].cells[1].text not in ("72000", "[REDACTED]")
     assert all("ADCS TRACE ID" not in p.text for p in parsed.paragraphs)
+    assert trace_id not in str(modified)
+    assert trace_id not in parsed.core_properties.identifier
+    with ZipFile(modified) as package:
+        assert all(trace_id.encode() not in package.read(name) for name in package.namelist())
 
 
 def test_docx_transform_preserves_run_format_and_cell_paragraphs(tmp_path):
@@ -381,7 +393,9 @@ def test_pdf_transform_preserves_layout_and_permanently_replaces_sensitive_text(
     assert "Quarterly status: approved" in extracted
     assert "Footer preserved" in extracted
     assert "Second page remains in place" in extracted
-    assert trace_id in extracted
+    assert trace_id not in extracted
+    assert trace_id not in str(output)
+    assert trace_id not in (parsed.metadata or {}).get("keywords", "")
     assert not parsed.metadata.get("title")
     parsed.close()
 
