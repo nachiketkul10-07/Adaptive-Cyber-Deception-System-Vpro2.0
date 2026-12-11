@@ -59,7 +59,7 @@ textarea {
 }
 
 :root:not([data-theme="light"]) .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%);
+  filter: invert(100%) hue-rotate(180deg) brightness(102%) contrast(95%) saturate(85%);
 }
 
 /* Cyber Security Animations */

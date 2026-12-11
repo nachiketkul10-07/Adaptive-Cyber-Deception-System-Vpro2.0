@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { MapPin } from "lucide-react";
+import { Crosshair, MapPin, Maximize2, Minimize2 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 import type { LoginLocation, SystemUser } from "@/types/api";
 
 export interface MappedUserLocation {
@@ -38,6 +39,7 @@ export function UserLocationsMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const locatedUsers = useMemo(
     () =>
@@ -50,6 +52,29 @@ export function UserLocationsMap({
     [users],
   );
 
+  const fitAllMarkers = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || locatedUsers.length === 0) return;
+    const bounds: L.LatLngTuple[] = locatedUsers.map((u) => [
+      u.loginLocation!.latitude,
+      u.loginLocation!.longitude,
+    ]);
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 15, { animate: true });
+    } else {
+      map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16, animate: true });
+    }
+  }, [locatedUsers]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -57,8 +82,9 @@ export function UserLocationsMap({
     try {
       const map = L.map(el, {
         center: [20.5937, 78.9629],
-        zoom: 3,
+        zoom: 4,
         scrollWheelZoom: true,
+        zoomSnap: 0.5,
       });
 
       L.tileLayer("/api/map-tiles/{z}/{x}/{y}.png", {
@@ -66,6 +92,8 @@ export function UserLocationsMap({
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
       }).addTo(map);
+
+      L.control.scale({ imperial: false }).addTo(map);
 
       const group = L.layerGroup().addTo(map);
       mapRef.current = map;
@@ -83,6 +111,17 @@ export function UserLocationsMap({
     };
   }, []);
 
+  // Re-measure Leaflet container & re-fit zoom smoothly when toggling Full Screen
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const timer = window.setTimeout(() => {
+      map.invalidateSize();
+      fitAllMarkers();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [isFullscreen, fitAllMarkers]);
+
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
@@ -99,33 +138,38 @@ export function UserLocationsMap({
       bounds.push(pos);
 
       const color = markerColor(user);
-      const circleRadius = Math.max(30, Math.min(2500, loc.accuracy_meters || 100));
+      const circleRadius = Math.max(25, Math.min(2500, loc.accuracy_meters || 80));
 
       L.circle(pos, {
         radius: circleRadius,
         color,
         fillColor: color,
-        fillOpacity: 0.14,
-        weight: 1,
+        fillOpacity: 0.16,
+        weight: 1.5,
       }).addTo(group);
 
       const marker = L.circleMarker(pos, {
-        radius: 8,
+        radius: 9,
         color: "#ffffff",
-        weight: 2,
+        weight: 2.5,
         fillColor: color,
-        fillOpacity: 0.95,
+        fillOpacity: 0.98,
       }).addTo(group);
+
+      marker.bindTooltip(`${user.username} (${user.role})`, {
+        direction: "top",
+        offset: [0, -8],
+      });
 
       const suspBadge = loc.suspicious
         ? '<div style="margin-top:4px;color:#ef4444;font-weight:700;">⚠ Suspicious location change</div>'
         : "";
       const popupHtml = `
-        <div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.45;min-width:170px;">
+        <div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.45;min-width:180px;">
           <div style="font-weight:700;">${escapeHtml(user.username)} (${escapeHtml(user.role)})</div>
           <div style="color:#475569;">Dept: ${escapeHtml(user.department)}</div>
           <div style="margin-top:4px;font-family:monospace;font-size:11px;">
-            ${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}
+            ${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}
           </div>
           <div style="color:#64748b;font-size:11px;">Accuracy: ±${Math.round(loc.accuracy_meters)}m</div>
           ${suspBadge}
@@ -134,22 +178,28 @@ export function UserLocationsMap({
       marker.bindPopup(popupHtml);
 
       if (focusedUsername && user.username === focusedUsername) {
-        map.setView(pos, 13, { animate: true });
+        map.setView(pos, 16, { animate: true });
         marker.openPopup();
       }
     }
 
     if (!focusedUsername && bounds.length > 0) {
       if (bounds.length === 1) {
-        map.setView(bounds[0], 11);
+        map.setView(bounds[0], 15);
       } else {
-        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16 });
       }
     }
   }, [locatedUsers, focusedUsername]);
 
   return (
-    <Card className="p-4 sm:p-5">
+    <Card
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 m-0 flex flex-col rounded-none border-0 bg-[color:var(--color-bg-base)] p-4 sm:p-5"
+          : "p-4 sm:p-5"
+      }
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <MapPin size={17} className="text-[color:var(--color-primary-500)]" />
@@ -157,18 +207,47 @@ export function UserLocationsMap({
             OpenStreetMap Live User Locations ({locatedUsers.length} mapped)
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[color:var(--color-text-muted)]">
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#19d3a2]" /> Employee</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#e7b44a]" /> Analyst</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#0284c7]" /> Admin</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#ef4444]" /> Suspicious</span>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="hidden sm:flex flex-wrap items-center gap-3 text-[11px] text-[color:var(--color-text-muted)]">
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#19d3a2]" /> Employee</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#e7b44a]" /> Analyst</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#0284c7]" /> Admin</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#ef4444]" /> Suspicious</span>
+          </div>
+
+          {locatedUsers.length > 0 && (
+            <Button
+              size="sm"
+              variant="secondary"
+              type="button"
+              onClick={fitAllMarkers}
+              title="Fit all mapped users into view"
+            >
+              <Crosshair size={14} /> Fit All
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            type="button"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            aria-label={isFullscreen ? "Exit full screen map" : "Full screen map"}
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            {isFullscreen ? "Exit Full Screen" : "Full Screen"}
+          </Button>
         </div>
       </div>
 
       <div
         ref={containerRef}
         aria-label="OpenStreetMap user locations"
-        className="h-72 w-full overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
+        className={
+          isFullscreen
+            ? "min-h-0 w-full flex-1 overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
+            : "h-96 w-full overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
+        }
       />
       {locatedUsers.length === 0 && (
         <p className="mt-2 text-xs text-[color:var(--color-text-muted)]">
