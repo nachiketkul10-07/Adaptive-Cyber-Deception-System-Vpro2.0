@@ -83,4 +83,41 @@ describe("encodeQR", () => {
     }
     expect(diffs).toBeGreaterThan(0);
   });
+
+  it("produces a real pixel QR code that jsQR decodes back to the exact otpauth URI", async () => {
+    const QRCodeLib = (await import("qrcode")).default;
+    const jsQR = (await import("jsqr")).default;
+    const uri =
+      "otpauth://totp/ADCS%20System:admin?secret=JBSWY3DPEHPK3PXP&issuer=ADCS%20System&algorithm=SHA1&digits=6&period=30";
+
+    const qr = QRCodeLib.create(uri, { errorCorrectionLevel: "M" });
+    const modSize = qr.modules.size;
+    const margin = 4;
+    const scale = 6;
+    const imgSize = (modSize + margin * 2) * scale;
+    const rgba = new Uint8ClampedArray(imgSize * imgSize * 4);
+    rgba.fill(255); // white background + full alpha
+
+    for (let r = 0; r < modSize; r++) {
+      for (let c = 0; c < modSize; c++) {
+        if (qr.modules.get(r, c)) {
+          for (let dy = 0; dy < scale; dy++) {
+            for (let dx = 0; dx < scale; dx++) {
+              const py = (r + margin) * scale + dy;
+              const px = (c + margin) * scale + dx;
+              const idx = (py * imgSize + px) * 4;
+              rgba[idx] = 0;
+              rgba[idx + 1] = 0;
+              rgba[idx + 2] = 0;
+              rgba[idx + 3] = 255;
+            }
+          }
+        }
+      }
+    }
+
+    const decoded = jsQR(rgba, imgSize, imgSize);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.data).toBe(uri);
+  });
 });

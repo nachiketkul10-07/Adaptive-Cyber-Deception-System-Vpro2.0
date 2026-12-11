@@ -141,10 +141,10 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
               <div className="rounded-xl bg-white p-4 shadow-lg shadow-black/10">
                 <QRCode
                   value={created.mfa_provisioning_uri}
-                  size={200}
-                  fgColor="#18181b"
+                  size={240}
+                  fgColor="#000000"
                   bgColor="#ffffff"
-                  quietZone={2}
+                  quietZone={4}
                   ariaLabel={`MFA QR code for ${created.username}`}
                 />
               </div>

@@ -2086,16 +2086,37 @@ def _resolve_file_request_if_expired(row: dict) -> dict:
     thresholds = _load_decision_thresholds()
     moderate_thresh = float(thresholds.get("risk_threshold_moderate", 0.40))
 
-    if cross_dept or effective_risk >= moderate_thresh:
+    if cross_dept:
         prior_modified = system_database.count_user_modified_requests(
-            username, cross_department_only=cross_dept
+            username, cross_department_only=True
         )
-        if prior_modified < 2:
-            response_mode = "MODIFIED"
-        else:
-            response_mode = "DECOY"
+        response_mode = "MODIFIED" if prior_modified < 2 else "DECOY"
     else:
-        response_mode = "ORIGINAL"
+        # Same-department user: evaluate behavior via location, number of requests,
+        # time outside usual local working hours, new machine, and previous trust/risk scores.
+        from adcs.api.auth import get_user_by_username
+        user_record = get_user_by_username(username) or {}
+        registered_location = user_record.get("location")
+        timezone_name = timezone_provider.resolve(registered_location)
+        try:
+            features = feature_engine.calculate_features(
+                username,
+                row["device"] or "Web Browser (ADCS Frontend)",
+                filename,
+                request_location=registered_location,
+                expected_location=registered_location,
+                timezone_name=timezone_name,
+                registered_sensitivity=resource["sensitivity"] if resource else 0.5,
+            )
+            policy_out = policy_engine.evaluate(features, effective_risk, trust_score, thresholds)
+            response_mode = policy_out["response_mode"]
+        except Exception:
+            if effective_risk >= float(thresholds.get("risk_threshold_high", 0.70)):
+                response_mode = "DECOY"
+            elif effective_risk >= moderate_thresh:
+                response_mode = "MODIFIED"
+            else:
+                response_mode = "ORIGINAL"
 
     trace_id = None
     generated_path = None

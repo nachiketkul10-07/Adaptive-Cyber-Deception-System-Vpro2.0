@@ -92,7 +92,7 @@ export default function MfaEnrollmentPage() {
                   ) : provisioningUri ? (
                     <QRCode
                       value={provisioningUri}
-                      size={220}
+                      size={240}
                       fgColor="#000000"
                       bgColor="#ffffff"
                       quietZone={4}

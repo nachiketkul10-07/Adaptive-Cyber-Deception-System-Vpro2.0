@@ -338,3 +338,65 @@ def test_timed_approval_cross_dept_high_risk_and_invisible_metadata_trace(admin_
     status3 = admin_client.get(f"/file-requests/{req3}").json()
     assert status3["status"] == "TIMED_OUT_RESOLVED"
     assert status3["response_mode"] == "DECOY"
+
+
+def test_same_dept_timed_request_uses_behavioral_factors(admin_context):
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    admin_client, _, _, _ = admin_context
+    user_client, _, username, _, user_headers = _create_logged_in_user()  # Finance dept, device="corp-laptop"
+
+    # Same-department file (Finance)
+    originals_dir = Path(os.environ["ADCS_ORIGINALS_PATH"])
+    filename = f"finance_internal_{uuid.uuid4().hex[:6]}.txt"
+    (originals_dir / filename).write_text("Finance Report\nSalary: $95,000\n", encoding="utf-8")
+    system_database.add_file(
+        filename=filename,
+        owner_department="Finance",
+        sensitivity=0.25,
+        file_type="txt",
+        access_scope="ALL",
+    )
+
+    # 1. Familiar device -> low behavioral risk -> resolves to ORIGINAL on timeout
+    r1 = user_client.post(
+        "/file-requests",
+        json={"filename": filename, "device": "corp-laptop"},
+        headers=user_headers,
+    ).json()
+    assert r1["cross_department"] is False
+    past_iso = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+    conn = sqlite3.connect(system_database.database_path)
+    conn.execute("UPDATE file_access_requests SET expires_at = ? WHERE request_uuid = ?", (past_iso, r1["request_uuid"]))
+    conn.commit()
+    conn.close()
+
+    res1 = admin_client.get(f"/file-requests/{r1['request_uuid']}").json()
+    assert res1["status"] == "TIMED_OUT_RESOLVED"
+    assert res1["response_mode"] == "ORIGINAL"
+
+    # 2. New/unfamiliar machine + sensitive file -> elevated behavioral risk -> MODIFIED/DECOY
+    sens_file = f"finance_sens_{uuid.uuid4().hex[:6]}.txt"
+    (originals_dir / sens_file).write_text("Finance Executive\nSalary: $210,000\n", encoding="utf-8")
+    system_database.add_file(
+        filename=sens_file,
+        owner_department="Finance",
+        sensitivity=0.85,
+        file_type="txt",
+        access_scope="ALL",
+    )
+    r2 = user_client.post(
+        "/file-requests",
+        json={"filename": sens_file, "device": "unrecognized-machine-99"},
+        headers=user_headers,
+    ).json()
+    conn = sqlite3.connect(system_database.database_path)
+    conn.execute("UPDATE file_access_requests SET expires_at = ? WHERE request_uuid = ?", (past_iso, r2["request_uuid"]))
+    conn.commit()
+    conn.close()
+
+    res2 = admin_client.get(f"/file-requests/{r2['request_uuid']}").json()
+    assert res2["status"] == "TIMED_OUT_RESOLVED"
+    assert res2["effective_risk"] > res1["effective_risk"]
+    assert res2["response_mode"] in {"MODIFIED", "DECOY"}

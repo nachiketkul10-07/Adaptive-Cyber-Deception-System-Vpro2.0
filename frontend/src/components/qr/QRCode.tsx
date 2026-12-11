@@ -1,10 +1,10 @@
-import { useMemo } from "react";
-import { encodeQR } from "./qr-encoder";
+import { useEffect, useState } from "react";
+import QRCodeLib from "qrcode";
 
 interface QRCodeProps {
   /** The data to encode (e.g. otpauth:// URI). */
   value: string;
-  /** Pixel size of the rendered SVG (default 220). */
+  /** Pixel size of the rendered QR image (default 240). */
   size?: number;
   /** Color of the dark modules (default "#000000"). */
   fgColor?: string;
@@ -17,51 +17,59 @@ interface QRCodeProps {
 }
 
 /**
- * Renders a QR code as an inline SVG.
- *
- * Uses the zero-dependency encoder in `./qr-encoder.ts` strictly conforming
- * to ISO/IEC 18004:2015 for error correction, masking, format and version data.
+ * Renders a crisp, standards-compliant QR code image using the `qrcode` library
+ * with pure high-contrast modules and a 4-module quiet zone for reliable scanning
+ * in Google Authenticator and mobile camera apps.
  */
 export function QRCode({
   value,
-  size = 220,
+  size = 240,
   fgColor = "#000000",
   bgColor = "#ffffff",
   quietZone = 4,
   ariaLabel = "QR code",
 }: QRCodeProps) {
-  const { paths, viewBox } = useMemo(() => {
-    const { modules, size: qrSize } = encodeQR(value);
-    const full = qrSize + quietZone * 2;
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
 
-    // Build a single <path> for all dark modules for efficient rendering
-    const parts: string[] = [];
-    for (let r = 0; r < qrSize; r++) {
-      for (let c = 0; c < qrSize; c++) {
-        if (modules[r][c]) {
-          const x = c + quietZone;
-          const y = r + quietZone;
-          parts.push(`M${x},${y}h1v1h-1z`);
-        }
-      }
-    }
-    return { paths: parts.join(""), viewBox: `0 0 ${full} ${full}` };
-  }, [value, quietZone]);
+  useEffect(() => {
+    let cancelled = false;
+    QRCodeLib.toDataURL(value, {
+      errorCorrectionLevel: "M",
+      margin: Math.max(4, quietZone),
+      width: Math.max(240, size),
+      color: {
+        dark: fgColor,
+        light: bgColor === "transparent" ? "#00000000" : bgColor,
+      },
+    })
+      .then((url) => {
+        if (!cancelled) setDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [value, size, fgColor, bgColor, quietZone]);
+
+  if (!dataUrl) {
+    return (
+      <div
+        role="img"
+        aria-label={ariaLabel}
+        style={{ width: size, height: size, backgroundColor: bgColor }}
+      />
+    );
+  }
 
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox={viewBox}
+    <img
+      src={dataUrl}
       width={size}
       height={size}
-      role="img"
-      aria-label={ariaLabel}
-      style={{ imageRendering: "pixelated", shapeRendering: "crispEdges" }}
-    >
-      {bgColor !== "transparent" && (
-        <rect width="100%" height="100%" fill={bgColor} />
-      )}
-      <path d={paths} fill={fgColor} />
-    </svg>
+      alt={ariaLabel}
+      style={{ imageRendering: "pixelated", display: "block" }}
+    />
   );
 }
