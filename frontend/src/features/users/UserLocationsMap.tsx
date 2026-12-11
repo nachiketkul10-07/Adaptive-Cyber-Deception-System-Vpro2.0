@@ -110,14 +110,11 @@ export function UserLocationsMap({
 
   useEffect(() => {
     if (!isFullscreen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsFullscreen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [isFullscreen]);
@@ -253,14 +250,8 @@ export function UserLocationsMap({
     }
   }, [locatedUsers, focusedUsername, isFullscreen]);
 
-  const mapContent = (
-    <Card
-      className={
-        isFullscreen
-          ? "fixed inset-0 z-[9999] m-0 flex h-screen w-screen flex-col rounded-none border-0 bg-[color:var(--color-bg-base)] p-4 sm:p-5"
-          : "p-4 sm:p-5"
-      }
-    >
+  const mapInner = (
+    <>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <MapPin size={17} className="text-[color:var(--color-primary-500)]" />
@@ -304,9 +295,10 @@ export function UserLocationsMap({
       <div
         ref={containerRef}
         aria-label="Live user locations map"
+        style={isFullscreen ? { width: "100%", height: "calc(100vh - 96px)" } : undefined}
         className={
           isFullscreen
-            ? "min-h-0 w-full flex-1 overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
+            ? "w-full overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
             : "h-96 w-full overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
         }
       />
@@ -315,12 +307,23 @@ export function UserLocationsMap({
           No users have reported browser coordinates yet. Coordinates appear here automatically as users sign in.
         </p>
       )}
-    </Card>
+    </>
   );
 
   if (isFullscreen && typeof document !== "undefined") {
-    return createPortal(mapContent, document.body);
+    return createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Full screen user locations map"
+        style={{ position: "fixed", inset: 0, zIndex: 9999, width: "100vw", height: "100vh" }}
+        className="flex flex-col bg-[color:var(--color-bg-base)] p-4 sm:p-5"
+      >
+        {mapInner}
+      </div>,
+      document.body,
+    );
   }
 
-  return mapContent;
+  return <Card className="p-4 sm:p-5">{mapInner}</Card>;
 }
