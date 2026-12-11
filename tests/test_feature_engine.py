@@ -29,6 +29,7 @@ def test_unobserved_context_and_unavailable_model_are_neutral_not_clean():
         "time_deviation": False,
         "device_consistency": False,
         "access_frequency": True,
+        "rapid_resource_access": True,
         "post_deception_retry": False,
         "file_sensitivity": True,
         "location_consistency": False,
@@ -125,6 +126,30 @@ def test_post_deception_retry_is_zero_without_prior_deception_and_unavailable_at
 
     assert FeatureEngine.calculate_post_deception_retry([plain], "report.txt", "laptop") == (0.0, True)
     assert FeatureEngine.calculate_post_deception_retry([], "report.txt", "laptop") == (0.0, False)
+
+
+def test_rapid_resource_access_counts_only_the_same_file_in_the_window():
+    fixed_now = datetime(2026, 11, 1, 12, 30, tzinfo=timezone.utc)
+    recent_report = [
+        SimpleNamespace(filename="payroll.csv", timestamp=fixed_now - timedelta(minutes=minutes))
+        for minutes in (1, 3, 5)
+    ]
+    old_report = SimpleNamespace(filename="payroll.csv", timestamp=fixed_now - timedelta(minutes=20))
+    other_file = SimpleNamespace(filename="engineering.csv", timestamp=fixed_now - timedelta(minutes=1))
+
+    engine = FeatureEngine(EmptyBehaviorDatabase(), clock=lambda: fixed_now)
+
+    assert engine.calculate_rapid_resource_access(recent_report, fixed_now, "payroll.csv") == 0.75
+    assert engine.calculate_rapid_resource_access(
+        recent_report + [old_report, other_file],
+        fixed_now,
+        "payroll.csv",
+    ) == 0.75
+    assert engine.calculate_rapid_resource_access(
+        recent_report + [SimpleNamespace(filename="payroll.csv", timestamp=fixed_now - timedelta(minutes=6))],
+        fixed_now,
+        "payroll.csv",
+    ) == 1.0
 
 
 def test_risk_increases_monotonically_with_post_deception_retry():

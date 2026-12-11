@@ -110,6 +110,26 @@ def test_repeated_access_to_sensitive_resource_selects_decoy():
     assert result["policy"] == "SENSITIVE_REPEATED_ACCESS"
 
 
+def test_rapid_repeated_resource_access_selects_decoy_even_without_sensitive_frequency():
+    policy_engine = PolicyEngine(DecisionEngine())
+    result = policy_engine.evaluate(
+        {
+            "file_sensitivity": 0.4,
+            "anomaly_score": 0.0,
+            "time_deviation": 0.0,
+            "device_consistency": 0.0,
+            "access_frequency": 0.2,
+            "rapid_resource_access": 1.0,
+            "first_access_to_resource": False,
+        },
+        effective_risk=0.3,
+        trust_value=0.5,
+    )
+
+    assert result["response_mode"] == "DECOY"
+    assert result["policy"] == "RAPID_RESOURCE_REPEATED_ACCESS"
+
+
 def test_trusted_location_deviation_on_sensitive_file_selects_modified_response():
     engine = PolicyEngine(DecisionEngine())
     features = {
