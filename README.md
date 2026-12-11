@@ -126,22 +126,24 @@ $env:ADCS_DB_PATH = $restoreDb
 
 Keep each database copy paired with the exact `ADCS_SECRET_KEY` that protected its encrypted MFA secrets and audit chain. Store that key separately in an approved secret store; do not put it in the backup directory, source archive, or repository. Start ADCS against the restored copy only after verifying the printed `integrity_check: ok`, confirming the intended key is configured, and reviewing the restored data. Do not rename a restore over an existing database. Never use either preserved project DB as a routine backup/restore test target.
 
-To migrate an existing database intentionally, stop the application and run `python migrate_db.py PATH_TO_DATABASE`. This creates a separate timestamped pre-migration snapshot before additive migrations, including the session-scoped pending-MFA enrollment field. The script refuses to migrate a file named `adcs_backup.db`. Inspect and verify the snapshot before any live migration; do not use the preserved project DBs for routine tests or demos.
+To migrate an existing database intentionally, stop the application and run `python scripts/db/migrate_db.py PATH_TO_DATABASE`. This creates a separate timestamped pre-migration snapshot before additive migrations, including the session-scoped pending-MFA enrollment field. The script refuses to migrate a file named `adcs_backup.db`. Inspect and verify the snapshot before any live migration; do not use the preserved project DBs for routine tests or demos.
 
 ## Repository map
 
 - `src/adcs/api` — FastAPI routes, server-side sessions, MFA, CSRF, RBAC, and resource authorization.
 - `src/adcs/interceptor` — path-constrained application-layer file access.
-- `src/adcs/risk`, `src/adcs/trust`, `src/adcs/policy`, `src/adcs/decision` — feature extraction, scoring, trust adjustment, and response selection.
-- `src/adcs/deception` — generated modified and decoy artifacts.
+- `src/adcs/risk`, `src/adcs/trust`, `src/adcs/policy`, `src/adcs/decision` — feature extraction, Isolation Forest scoring, trust adjustment, and response selection.
+- `src/adcs/deception` — realistic value-substituted modified/decoy artifacts and `SandboxManager` containment.
 - `src/adcs/feedback` — access, trace, alert, and feedback persistence.
-- `src/adcs/storage` — SQLite stores and the shared database path configuration.
-- `frontend/src` — role-based React workflows and API integration.
-- `docs/api-contracts.md`, `docs/api/openapi.json`, and `docs/schema.sql` — session-aware API notes, runtime OpenAPI snapshot, and isolated SQLite schema reference. Regenerate snapshots with `python scripts/export_api_contract.py`.
-- `docs/diagrams` — eight implementation-accurate Mermaid figure sources corresponding to the roadmap's Figures 1–8.
-- `tests` — Python and frontend unit/integration tests. Python API tests use a disposable database and temporary protected-file directory.
-- `migrate_db.py` — explicit, backup-first, additive migration. It refuses to target `data/adcs_backup.db`.
-- `dump_schema.py` — read-only schema inspection; requires an explicit existing database path.
+- `src/adcs/storage` — SQLite/PostgreSQL stores and shared database path configuration.
+- `frontend/src` — role-based React 19 + TypeScript workflows, OpenStreetMap live locations, and 9-scenario Live Simulator.
+- `deployment/` — NGINX reverse-proxy sidecar and deployment configs.
+- `experiments/adcs_research_evaluation/` — 3-way research evaluation suite (1,200 synthetic + 1,200 CERT-mapped requests, 15 figures).
+- `docs/` — Master Project Handbook (`ADCS_Master_Project_Handbook.docx`/`.pdf`), API contracts, Mermaid diagrams, `guides/`, `reports/`, `reference/`, and `manuscripts/`.
+- `scripts/db/` — `migrate_db.py` (backup-first additive migration) and `dump_schema.py` (read-only schema inspection).
+- `scripts/handbook_builder/` — programmatic builder for `docs/ADCS_Master_Project_Handbook.docx`.
+- `simulation/` — standalone Pygame simulation script (`adcs_pygame_sim.py`).
+- `tests/` — Python and frontend unit/integration tests. Python API tests use a disposable database and temporary protected-file directory.
 
 ## Account provisioning and credential lifecycle
 

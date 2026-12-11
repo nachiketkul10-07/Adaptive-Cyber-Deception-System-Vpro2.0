@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 
-from dump_schema import dump_schema
+from scripts.db.dump_schema import dump_schema
 
 
 def test_schema_dump_requires_existing_explicit_database(tmp_path):

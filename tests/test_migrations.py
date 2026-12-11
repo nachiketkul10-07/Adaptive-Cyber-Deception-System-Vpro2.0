@@ -10,7 +10,7 @@ import pytest
 from adcs.models.access_event import AccessEvent
 from adcs.storage.behavior_database import BehaviorDatabase
 from adcs.storage.system_database import SystemDatabase
-from migrate_db import migrate
+from scripts.db.migrate_db import migrate
 
 
 def test_additive_migration_preserves_rows_and_is_repeatable(tmp_path):
