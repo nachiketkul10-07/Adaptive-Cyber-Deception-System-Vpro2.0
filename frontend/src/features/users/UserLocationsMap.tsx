@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Crosshair, MapPin, Maximize2, Minimize2 } from "lucide-react";
@@ -60,24 +61,30 @@ export function UserLocationsMap({
       u.loginLocation!.longitude,
     ]);
     if (bounds.length === 1) {
-      map.setView(bounds[0], 15, { animate: true });
+      map.setView(bounds[0], 15, { animate: false });
     } else {
-      map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16, animate: true });
+      map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16, animate: false });
     }
   }, [locatedUsers]);
 
   useEffect(() => {
     if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsFullscreen(false);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isFullscreen]);
 
+  // Re-initialize Leaflet cleanly when switching between inline card and full-screen portal
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || mapRef.current) return;
+    if (!el) return;
 
     try {
       const map = L.map(el, {
@@ -85,12 +92,15 @@ export function UserLocationsMap({
         zoom: 4,
         scrollWheelZoom: true,
         zoomSnap: 0.5,
+        fadeAnimation: false,
       });
 
       L.tileLayer("/api/map-tiles/{z}/{x}/{y}.png", {
         attribution:
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
+        keepBuffer: 4,
+        updateWhenIdle: true,
       }).addTo(map);
 
       L.control.scale({ imperial: false }).addTo(map);
@@ -98,29 +108,22 @@ export function UserLocationsMap({
       const group = L.layerGroup().addTo(map);
       mapRef.current = map;
       layerGroupRef.current = group;
-    } catch {
-      // jsdom / headless test environments without full layout engine
-    }
 
-    return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
+      const timer = window.setTimeout(() => {
+        map.invalidateSize();
+      }, 40);
+
+      return () => {
+        window.clearTimeout(timer);
+        map.remove();
         mapRef.current = null;
         layerGroupRef.current = null;
-      }
-    };
-  }, []);
-
-  // Re-measure Leaflet container & re-fit zoom smoothly when toggling Full Screen
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const timer = window.setTimeout(() => {
-      map.invalidateSize();
-      fitAllMarkers();
-    }, 80);
-    return () => window.clearTimeout(timer);
-  }, [isFullscreen, fitAllMarkers]);
+      };
+    } catch {
+      // jsdom / headless test environments without full layout engine
+      return undefined;
+    }
+  }, [isFullscreen]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -178,25 +181,25 @@ export function UserLocationsMap({
       marker.bindPopup(popupHtml);
 
       if (focusedUsername && user.username === focusedUsername) {
-        map.setView(pos, 16, { animate: true });
+        map.setView(pos, 16, { animate: false });
         marker.openPopup();
       }
     }
 
     if (!focusedUsername && bounds.length > 0) {
       if (bounds.length === 1) {
-        map.setView(bounds[0], 15);
+        map.setView(bounds[0], 15, { animate: false });
       } else {
-        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16 });
+        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16, animate: false });
       }
     }
-  }, [locatedUsers, focusedUsername]);
+  }, [locatedUsers, focusedUsername, isFullscreen]);
 
-  return (
+  const mapContent = (
     <Card
       className={
         isFullscreen
-          ? "fixed inset-0 z-50 m-0 flex flex-col rounded-none border-0 bg-[color:var(--color-bg-base)] p-4 sm:p-5"
+          ? "fixed inset-0 z-[9999] m-0 flex h-screen w-screen flex-col rounded-none border-0 bg-[color:var(--color-bg-base)] p-4 sm:p-5"
           : "p-4 sm:p-5"
       }
     >
@@ -256,4 +259,10 @@ export function UserLocationsMap({
       )}
     </Card>
   );
+
+  if (isFullscreen && typeof document !== "undefined") {
+    return createPortal(mapContent, document.body);
+  }
+
+  return mapContent;
 }

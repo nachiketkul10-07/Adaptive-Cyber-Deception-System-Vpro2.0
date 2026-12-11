@@ -2563,13 +2563,25 @@ def download_resolved_file_request(
     return FileResponse(path=str(target_path), filename=row["filename"])
 
 
+_MAP_TILE_CACHE: dict[tuple[int, int, int], tuple[bytes, str]] = {}
+
+
 @app.get("/map-tiles/{z}/{x}/{y}.png", include_in_schema=False)
 def proxy_osm_tile(z: int, x: int, y: int):
-    """Same-origin OpenStreetMap tile proxy with compliant User-Agent (no API key needed)."""
+    """Same-origin OpenStreetMap tile proxy with in-memory cache (no API key needed)."""
     import urllib.request
 
     if not (0 <= z <= 19 and 0 <= x < (1 << z) and 0 <= y < (1 << z)):
         raise HTTPException(status_code=400, detail="Invalid tile coordinates.")
+
+    cache_key = (z, x, y)
+    cached = _MAP_TILE_CACHE.get(cache_key)
+    if cached is not None:
+        return Response(
+            content=cached[0],
+            media_type=cached[1],
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     urls = (
         f"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -2581,9 +2593,12 @@ def proxy_osm_tile(z: int, x: int, y: int):
                 tile_url,
                 headers={"User-Agent": "ADCS-Security-Monitor/1.0 (+https://adcs-app-production.up.railway.app)"},
             )
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=3.5) as resp:
                 data = resp.read()
                 media = resp.headers.get("Content-Type", "image/png" if idx == 0 else "image/jpeg")
+                if len(_MAP_TILE_CACHE) >= 512:
+                    _MAP_TILE_CACHE.clear()
+                _MAP_TILE_CACHE[cache_key] = (data, media)
                 return Response(
                     content=data,
                     media_type=media,
