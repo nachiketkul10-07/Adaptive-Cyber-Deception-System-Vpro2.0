@@ -1361,6 +1361,86 @@ def unblock_user_route(
     }
 
 
+@app.post("/users/{user_id}/unsandbox")
+def unsandbox_user_route(
+    user_id: int,
+    data: UnblockUserRequest | None = None,
+    current_user: dict = Depends(require_recent_step_up),
+):
+    target_user = system_database.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if (target_user.get("containment_state") or "NORMAL") != "SANDBOXED":
+        raise HTTPException(status_code=400, detail="User is not currently sandboxed.")
+
+    if data is None:
+        raise HTTPException(
+            status_code=422,
+            detail="A valid reason category and verification report (minimum 10 characters) are required.",
+        )
+    category = (data.category or "").strip()
+    if category not in UNBLOCK_REASON_PROFILES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid category. Choose one of: {', '.join(UNBLOCK_REASON_PROFILES.keys())}.",
+        )
+    reason = (data.reason or "").strip()
+    if len(reason) < 10:
+        raise HTTPException(
+            status_code=422,
+            detail="Please provide a valid verification report or justification (at least 10 characters).",
+        )
+
+    profile = UNBLOCK_REASON_PROFILES[category]
+    safety_score = float(profile["safety_score"])
+    restored_trust = float(profile["restored_trust"])
+
+    def unsandbox_user_and_audit(connection):
+        audit(
+            actor=current_user["username"],
+            action="USER_UNSANDBOXED",
+            target=target_user["username"],
+            detail=(
+                f"Released {target_user['username']} from sandbox [{category}, "
+                f"safety_score={safety_score:.2f}]: {reason}"
+            ),
+            status="OK",
+            connection=connection,
+        )
+
+    system_database.unsandbox_user(
+        user_id,
+        admin_username=current_user["username"],
+        unblock_category=category,
+        unblock_reason=reason,
+        unblock_safety_score=safety_score,
+        transaction_hook=unsandbox_user_and_audit,
+    )
+    trust_engine.trust_database.save_trust(
+        target_user["username"], restored_trust, 0.0, datetime.now().astimezone().isoformat()
+    )
+    system_database.record_sandbox_activity(
+        username=target_user["username"],
+        event_type="ADMIN_UNSANDBOXED",
+        target_resource=None,
+        detail=(
+            f"Un-sandboxed by {current_user['username']} [{category}, "
+            f"safety_score={safety_score:.2f}]: {reason}"
+        ),
+        suspicious=False,
+        severity="LOW",
+    )
+    return {
+        "message": "User released from sandbox successfully",
+        "user_id": user_id,
+        "username": target_user["username"],
+        "containment_state": "NORMAL",
+        "category": category,
+        "safety_score": safety_score,
+        "restored_trust": restored_trust,
+    }
+
+
 @app.post("/users/{user_id}/reset-password")
 def reset_user_password_route(
     user_id: int,

@@ -80,16 +80,22 @@ const columns: Column<UserManagementRow>[] = [
 function UserActions({ user }: { user: SystemUser }) {
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
-  const [unblockOpen, setUnblockOpen] = useState(false);
+  const [releaseMode, setReleaseMode] = useState<"unblock" | "unsandbox" | null>(null);
   const [unblockCategory, setUnblockCategory] = useState<string>(UNBLOCK_REASON_OPTIONS[0].value);
   const [unblockReason, setUnblockReason] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const selectedUnblockProfile = UNBLOCK_REASON_OPTIONS.find((opt) => opt.value === unblockCategory) ?? UNBLOCK_REASON_OPTIONS[0];
   const action = useMutation({
-    mutationFn: async (kind: "toggle" | "unblock" | "password" | "mfa"): Promise<{ message: string; user_id?: number; temporary_password?: string }> => {
+    mutationFn: async (kind: "toggle" | "unblock" | "unsandbox" | "password" | "mfa"): Promise<{ message: string; user_id?: number; temporary_password?: string }> => {
       if (kind === "unblock") {
         return usersApi.unblock(user.id, {
+          category: unblockCategory,
+          reason: unblockReason.trim(),
+        });
+      }
+      if (kind === "unsandbox") {
+        return usersApi.unsandbox(user.id, {
           category: unblockCategory,
           reason: unblockReason.trim(),
         });
@@ -100,15 +106,20 @@ function UserActions({ user }: { user: SystemUser }) {
     },
     onSuccess: async (result, kind) => {
       setTemporaryPassword(("temporary_password" in result ? result.temporary_password : null) ?? null);
-      if (kind === "unblock") setUnblockOpen(false);
+      if (kind === "unblock" || kind === "unsandbox") {
+        setReleaseMode(null);
+        setUnblockReason("");
+      }
       setNotice(
         kind === "unblock"
           ? "User removed from block and restored to valid access."
-          : kind === "toggle"
-            ? "Account status updated."
-            : kind === "mfa"
-              ? "MFA reset. User must enroll again."
-              : "Temporary password generated.",
+          : kind === "unsandbox"
+            ? "User released from sandbox and restored to NORMAL containment."
+            : kind === "toggle"
+              ? "Account status updated."
+              : kind === "mfa"
+                ? "MFA reset. User must enroll again."
+                : "Temporary password generated.",
       );
       await queryClient.invalidateQueries({ queryKey: ["users"] });
     },
@@ -120,14 +131,21 @@ function UserActions({ user }: { user: SystemUser }) {
       <Pencil size={13} /> Edit
     </Button>
     {user.account_status === "BLOCKED" ? (
-      <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => setUnblockOpen(true)} title="Remove user from block and restore valid access">
+      <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => setReleaseMode("unblock")} title="Remove user from block and restore valid access">
         <ShieldCheck size={13} /> Unblock
       </Button>
     ) : (
-      <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate("toggle")} title={user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable account" : "Enable account"}>
-        {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? <UserRoundX size={13} /> : <UserRoundCheck size={13} />}
-        {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable" : "Enable"}
-      </Button>
+      <>
+        {user.containment_state === "SANDBOXED" && (
+          <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => setReleaseMode("unsandbox")} title="Release user from deception sandbox back to NORMAL">
+            <ShieldCheck size={13} /> Un-sandbox
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate("toggle")} title={user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable account" : "Enable account"}>
+          {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? <UserRoundX size={13} /> : <UserRoundCheck size={13} />}
+          {user.account_status === "ACTIVE" || user.account_status === "PENDING_CREDENTIALS" ? "Disable" : "Enable"}
+        </Button>
+      </>
     )}
     <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => { setTemporaryPassword(null); action.mutate("password"); }} title="Issue a one-time password">
       <KeyRound size={13} /> Reset password
@@ -139,19 +157,25 @@ function UserActions({ user }: { user: SystemUser }) {
     {temporaryPassword && <code className="basis-full select-all break-all text-xs">One-time password: {temporaryPassword}</code>}
     {editOpen && <EditUserDialog user={user} open onClose={() => setEditOpen(false)} />}
     <Modal
-      open={unblockOpen}
-      onClose={() => setUnblockOpen(false)}
-      title={`Unblock ${user.username}`}
+      open={releaseMode !== null}
+      onClose={() => setReleaseMode(null)}
+      title={releaseMode === "unsandbox" ? `Release ${user.username} from Sandbox` : `Unblock ${user.username}`}
       footer={
         <>
-          <Button size="sm" variant="secondary" onClick={() => setUnblockOpen(false)}>Cancel</Button>
+          <Button size="sm" variant="secondary" onClick={() => setReleaseMode(null)}>Cancel</Button>
           <Button
             size="sm"
             variant="primary"
             disabled={action.isPending || unblockReason.trim().length < 10}
-            onClick={() => action.mutate("unblock")}
+            onClick={() => action.mutate(releaseMode === "unsandbox" ? "unsandbox" : "unblock")}
           >
-            {action.isPending ? "Unblocking…" : "Confirm Unblock"}
+            {action.isPending
+              ? releaseMode === "unsandbox"
+                ? "Releasing…"
+                : "Unblocking…"
+              : releaseMode === "unsandbox"
+                ? "Confirm Un-sandbox"
+                : "Confirm Unblock"}
           </Button>
         </>
       }

@@ -40,6 +40,16 @@ export const usersApi = {
       safety_score: number;
       restored_trust: number;
     }>(`/users/${id}/unblock`, { method: "POST", body: payload }),
+  unsandbox: (id: number, payload: { category: string; reason: string }) =>
+    apiRequest<{
+      message: string;
+      user_id: number;
+      username: string;
+      containment_state: string;
+      category: string;
+      safety_score: number;
+      restored_trust: number;
+    }>(`/users/${id}/unsandbox`, { method: "POST", body: payload }),
   resetPassword: (id: number) => apiRequest<{ message: string; temporary_password: string }>(`/users/${id}/reset-password`, { method: "POST" }),
   resetMfa: (id: number) => apiRequest<{ message: string }>(`/users/${id}/reset-mfa`, { method: "POST" }),
 };

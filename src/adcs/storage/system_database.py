@@ -703,6 +703,49 @@ class SystemDatabase:
         finally:
             connection.close()
 
+    def unsandbox_user(
+        self,
+        user_id: int,
+        admin_username: str,
+        unblock_category: str = "VERIFIED_FALSE_POSITIVE",
+        unblock_reason: str = "",
+        unblock_safety_score: float = 0.90,
+        transaction_hook=None,
+    ):
+        """Release a sandboxed user back to NORMAL containment on explicit admin approval."""
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            connection.execute(
+                """
+                UPDATE users
+                SET containment_state = 'NORMAL',
+                    unblocked_by = ?,
+                    unblocked_at = ?,
+                    unblock_category = ?,
+                    unblock_reason = ?,
+                    unblock_safety_score = ?
+                WHERE id = ?
+                """,
+                (
+                    admin_username,
+                    now,
+                    unblock_category,
+                    unblock_reason,
+                    unblock_safety_score,
+                    user_id,
+                ),
+            )
+            if transaction_hook is not None:
+                transaction_hook(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def get_unblock_safety_score(self, username: str) -> float | None:
         """Return the safety score recorded when a previously blocked user was unblocked."""
         connection = sqlite3.connect(self.database_path)

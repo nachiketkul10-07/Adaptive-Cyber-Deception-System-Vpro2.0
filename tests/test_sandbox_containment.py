@@ -440,3 +440,39 @@ def test_employee_direct_download_when_normal_and_request_required_when_suspicio
     req_resp = user_client.post("/file-requests", json={"filename": own_file}, headers=user_headers)
     assert req_resp.status_code == 200, req_resp.text
     assert req_resp.json()["status"] == "PENDING_ADMIN"
+
+
+def test_admin_can_unsandbox_sandboxed_user(admin_context):
+    admin_client, _, _, admin_headers = admin_context
+    user_client, user_id, username, _, user_headers = _create_logged_in_user()
+
+    # Place user into SANDBOXED state
+    system_database.set_user_sandboxed(username)
+    assert user_client.get("/files", headers=user_headers).json()["suspicious_mode"] is True
+
+    # Non-admin cannot unsandbox
+    denied = user_client.post(
+        f"/users/{user_id}/unsandbox",
+        json={"category": "VERIFIED_FALSE_POSITIVE", "reason": "Trying to self-release from sandbox"},
+        headers=user_headers,
+    )
+    assert denied.status_code == 403
+
+    # Admin releases user from sandbox with verification report
+    ok = admin_client.post(
+        f"/users/{user_id}/unsandbox",
+        json={
+            "category": "VERIFIED_FALSE_POSITIVE",
+            "reason": "Verified legitimate travel access with employee over MFA call",
+        },
+        headers=admin_headers,
+    )
+    assert ok.status_code == 200, ok.text
+    body = ok.json()
+    assert body["containment_state"] == "NORMAL"
+    assert abs(body["safety_score"] - 0.90) < 1e-6
+
+    # User is back to NORMAL and direct download is restored
+    user_row = system_database.get_user_by_id(user_id)
+    assert user_row["containment_state"] == "NORMAL"
+    assert user_client.get("/files", headers=user_headers).json()["suspicious_mode"] is False
