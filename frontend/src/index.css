@@ -20,6 +20,19 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+aside,
+header,
+main,
+section,
+article,
+table,
+input,
+select,
+textarea {
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease;
 }
 
 #root {
@@ -33,6 +46,15 @@ body {
     radial-gradient(circle at 85% 85%, rgba(244, 63, 94, 0.05) 0, transparent 45%),
     linear-gradient(rgba(25, 211, 162, 0.035) 1px, transparent 1px),
     linear-gradient(90deg, rgba(25, 211, 162, 0.035) 1px, transparent 1px);
+  background-size: auto, auto, 42px 42px, 42px 42px;
+}
+
+:root[data-theme="light"] .circuit-motif {
+  background-image:
+    radial-gradient(circle at 15% 20%, rgba(15, 159, 121, 0.08) 0, transparent 42%),
+    radial-gradient(circle at 85% 85%, rgba(220, 38, 38, 0.05) 0, transparent 45%),
+    linear-gradient(rgba(15, 159, 121, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 159, 121, 0.06) 1px, transparent 1px);
   background-size: auto, auto, 42px 42px, 42px 42px;
 }
 

@@ -6,6 +6,7 @@ import { useAuth } from "@/app/AuthContext";
 import { useAlerts } from "@/features/alerts/useAlerts";
 import { roleLabel } from "@/features/navigation/navConfig";
 import { ProjectSimulationModal } from "@/features/demo/ProjectSimulationModal";
+import { ThemeToggleButton } from "@/features/theme/ThemeToggleButton";
 import type { AuthenticatedIdentity } from "@/types/auth";
 
 function AlertsIndicator({ to }: { to: string }) {
@@ -134,6 +135,7 @@ export function Topbar({
           <span>Run Simulation</span>
         </button>
         {(user.role === "ANALYST" || user.role === "ADMIN") && <AlertsIndicator to={alertsPath} />}
+        <ThemeToggleButton />
         <ProfileMenu user={user} />
       </div>
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ADCSBrand } from "@/components/brand/ADCSBrand";
 import { ShieldMark } from "@/components/brand/ShieldMark";
+import { ThemeToggleButton } from "@/features/theme/ThemeToggleButton";
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -49,6 +50,9 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
 
         {/* Right / Authentication Form Section */}
         <div className="flex w-full flex-1 flex-col justify-center p-6 sm:p-10 lg:w-[460px] lg:flex-none">
+          <div className="mb-4 flex justify-end">
+            <ThemeToggleButton />
+          </div>
           <div className="mb-6">
             <h1 className="text-2xl font-bold text-[color:var(--color-text-primary)]">{title}</h1>
             <p className="mt-1 text-sm text-[color:var(--color-text-muted)]">{subtitle}</p>
