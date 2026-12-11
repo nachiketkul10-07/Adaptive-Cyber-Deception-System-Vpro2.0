@@ -163,6 +163,7 @@ class SystemDatabase:
             ("unblock_category", "TEXT"),
             ("unblock_reason", "TEXT"),
             ("unblock_safety_score", "REAL"),
+            ("decoy_observation_count", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if col_name not in user_columns:
                 cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
@@ -608,7 +609,8 @@ class SystemDatabase:
             connection.execute(
                 """
                 UPDATE users
-                SET containment_state = 'SANDBOXED'
+                SET containment_state = 'SANDBOXED',
+                    decoy_observation_count = 0
                 WHERE username = ? AND account_status = 'ACTIVE'
                 """,
                 (username,),
@@ -674,6 +676,7 @@ class SystemDatabase:
                 UPDATE users
                 SET account_status = 'ACTIVE',
                     containment_state = 'NORMAL',
+                    decoy_observation_count = 0,
                     blocked_reason = NULL,
                     blocked_at = NULL,
                     unblocked_by = ?,
@@ -721,6 +724,7 @@ class SystemDatabase:
                 """
                 UPDATE users
                 SET containment_state = 'NORMAL',
+                    decoy_observation_count = 0,
                     unblocked_by = ?,
                     unblocked_at = ?,
                     unblock_category = ?,
@@ -745,6 +749,50 @@ class SystemDatabase:
             raise
         finally:
             connection.close()
+
+    def get_decoy_observation_count(self, username: str) -> int:
+        """Return how many DECOY-qualifying requests have been observed in MEDIUM mode."""
+        connection = sqlite3.connect(self.database_path)
+        try:
+            row = connection.execute(
+                "SELECT decoy_observation_count FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+            return int(row[0] or 0) if row else 0
+        except sqlite3.OperationalError:
+            return 0
+        finally:
+            connection.close()
+
+    def increment_decoy_observation_count(self, username: str, connection=None) -> int:
+        """Increment and return the user's DECOY observation count."""
+        owns_connection = connection is None
+        if owns_connection:
+            connection = sqlite3.connect(self.database_path)
+            connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(
+                """
+                UPDATE users
+                SET decoy_observation_count = COALESCE(decoy_observation_count, 0) + 1
+                WHERE username = ?
+                """,
+                (username,),
+            )
+            row = connection.execute(
+                "SELECT decoy_observation_count FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+            if owns_connection:
+                connection.commit()
+            return int(row[0] or 0) if row else 0
+        except Exception:
+            if owns_connection:
+                connection.rollback()
+            raise
+        finally:
+            if owns_connection:
+                connection.close()
 
     def get_unblock_safety_score(self, username: str) -> float | None:
         """Return the safety score recorded when a previously blocked user was unblocked."""

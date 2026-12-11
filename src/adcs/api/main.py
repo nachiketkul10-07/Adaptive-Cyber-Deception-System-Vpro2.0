@@ -764,6 +764,22 @@ def access_file(
                 detail="Suspicious activity detected in controlled environment. Account has been blocked pending administrator review.",
             )
 
+        # Observation buffer: when progressing to DECOY while still NORMAL, allow 2
+        # requests in MEDIUM (MODIFIED) mode to observe attacker behavior before
+        # serving DECOY and sandboxing the account on the 3rd request.
+        increment_decoy_observation = False
+        if not is_sandboxed and response_mode == "DECOY":
+            obs_count = system_database.get_decoy_observation_count(request.username)
+            if obs_count < 2:
+                response_mode = "MODIFIED"
+                risk_level = "MEDIUM"
+                policy_name = "DECOY_OBSERVATION_BUFFER"
+                policy_reason = (
+                    f"Observation window ({obs_count + 1}/2): serving MODIFIED to observe "
+                    "activity before DECOY & sandbox"
+                )
+                increment_decoy_observation = True
+
         # Even on low-risk requests while sandboxed, never serve original files;
         # force DECOY containment and log monitored sandbox access.
         if is_sandboxed and response_mode == "ORIGINAL":
@@ -976,6 +992,12 @@ def access_file(
                             "UPDATE access_events SET trace_id = ? WHERE id = ?",
                             (trace_id, persisted_event_id),
                         )
+
+            if increment_decoy_observation:
+                system_database.increment_decoy_observation_count(
+                    request.username,
+                    connection=connection,
+                )
 
             if response_mode == "DECOY" and not is_sandboxed:
                 system_database.set_user_sandboxed(request.username, connection=connection)
@@ -2361,6 +2383,17 @@ def _resolve_file_request_if_expired(row: dict) -> dict:
                 response_mode = "MODIFIED"
             else:
                 response_mode = "ORIGINAL"
+
+        if (
+            response_mode == "DECOY"
+            and (user_record.get("containment_state") or "NORMAL") != "SANDBOXED"
+        ):
+            obs_count = system_database.get_decoy_observation_count(username)
+            if obs_count < 2:
+                response_mode = "MODIFIED"
+                system_database.increment_decoy_observation_count(username)
+            else:
+                system_database.set_user_sandboxed(username)
 
     trace_id = None
     generated_path = None

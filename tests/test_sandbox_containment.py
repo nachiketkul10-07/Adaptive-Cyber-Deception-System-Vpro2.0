@@ -58,7 +58,9 @@ def test_sandbox_trap_auto_block_and_admin_unblock_lifecycle(admin_context):
 
     user_client, user_id, username, password, user_headers = _create_logged_in_user()
 
-    # 1. Force low trust & strict thresholds so the next high-sensitivity request triggers DECOY + Sandbox entry
+    # 1. Force low trust & strict thresholds so requests qualify for DECOY.
+    # The first 2 DECOY-qualifying requests stay NORMAL (MODIFIED observation window);
+    # the 3rd triggers DECOY and moves the user to SANDBOXED.
     from datetime import datetime
     system_database.update_settings({
         "risk_threshold_moderate": {"value": 0.20, "category": "risk"},
@@ -66,14 +68,24 @@ def test_sandbox_trap_auto_block_and_admin_unblock_lifecycle(admin_context):
     })
     trust_engine.trust_database.save_trust(username, 0.05, 0.95, datetime.now().astimezone().isoformat())
 
-    resp1 = user_client.post(
+    for attempt in (1, 2):
+        obs_resp = user_client.post(
+            "/files/access",
+            json={"filename": filename, "username": username, "device": "corp-laptop"},
+            headers=user_headers,
+        )
+        assert obs_resp.status_code == 200, f"attempt {attempt}: {obs_resp.text}"
+        assert user_client.get("/sandbox/status").json()["containment_state"] == "NORMAL"
+        assert system_database.get_decoy_observation_count(username) == attempt
+
+    resp3 = user_client.post(
         "/files/access",
         json={"filename": filename, "username": username, "device": "corp-laptop"},
         headers=user_headers,
     )
-    assert resp1.status_code == 200
+    assert resp3.status_code == 200
 
-    # User should now be in SANDBOXED containment state
+    # User should now be in SANDBOXED containment state on the 3rd request
     status_resp = user_client.get("/sandbox/status")
     assert status_resp.status_code == 200
     assert status_resp.json()["containment_state"] == "SANDBOXED"
