@@ -15,6 +15,8 @@ const SCENARIO_PRESETS = [
   { id: "sandbox_trap_autoblock", label: "5. Trap Lure → Block", tag: "BLOCKED" },
   { id: "unblock_safety_multiplier", label: "6. Unblock Safety 1.26x", tag: "WATCH" },
   { id: "mandatory_location_blocked", label: "7. Location Gate", tag: "LOGIN" },
+  { id: "cross_dept_timer_trace", label: "8. Approval Timer → Trace", tag: "MODIFIED" },
+  { id: "same_dept_behavioral_geo", label: "9. Same-Dept Geo & Hours", tag: "DECOY" },
 ] as const;
 
 const STATUS_COLORS: Record<SimulationStage["status"], string> = {

@@ -16,34 +16,34 @@ const SessionExpiredPage = lazy(() => import("@/pages/auth/SessionExpiredPage"))
 const UnauthorizedPage = lazy(() => import("@/pages/auth/UnauthorizedPage"));
 const ForbiddenPage = lazy(() => import("@/pages/auth/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/auth/NotFoundPage"));
-const HelpPage = lazy(() => import("@/pages/HelpPage"));
+import HelpPage from "@/pages/HelpPage";
 
-const UserDashboardPage = lazy(() => import("@/pages/user/DashboardPage"));
-const MyFilesPage = lazy(() => import("@/pages/user/MyFilesPage"));
-const FileAccessPage = lazy(() => import("@/pages/user/FileAccessPage"));
-const MyActivityPage = lazy(() => import("@/pages/user/MyActivityPage"));
-const UserSecurityPage = lazy(() => import("@/pages/user/SecurityPage"));
+import UserDashboardPage from "@/pages/user/DashboardPage";
+import MyFilesPage from "@/pages/user/MyFilesPage";
+import FileAccessPage from "@/pages/user/FileAccessPage";
+import MyActivityPage from "@/pages/user/MyActivityPage";
+import UserSecurityPage from "@/pages/user/SecurityPage";
 
-const AnalystDashboardPage = lazy(() => import("@/pages/analyst/DashboardPage"));
-const AnalystAccessLogsPage = lazy(() => import("@/pages/analyst/AccessLogsPage"));
-const AnalystRiskPage = lazy(() => import("@/pages/analyst/RiskPage"));
-const AnalystAlertsPage = lazy(() => import("@/pages/analyst/AlertsPage"));
-const AnalystDeceptionPage = lazy(() => import("@/pages/analyst/DeceptionPage"));
-const AnalystAnalyticsPage = lazy(() => import("@/pages/analyst/AnalyticsPage"));
-const AnalystSecurityPage = lazy(() => import("@/pages/analyst/SecurityPage"));
-const SimulatorPage = lazy(() => import("@/pages/shared/SimulatorPage"));
+import AnalystDashboardPage from "@/pages/analyst/DashboardPage";
+import AnalystAccessLogsPage from "@/pages/analyst/AccessLogsPage";
+import AnalystRiskPage from "@/pages/analyst/RiskPage";
+import AnalystAlertsPage from "@/pages/analyst/AlertsPage";
+import AnalystDeceptionPage from "@/pages/analyst/DeceptionPage";
+import AnalystAnalyticsPage from "@/pages/analyst/AnalyticsPage";
+import AnalystSecurityPage from "@/pages/analyst/SecurityPage";
+import SimulatorPage from "@/pages/shared/SimulatorPage";
 
-const AdminDashboardPage = lazy(() => import("@/pages/admin/DashboardPage"));
-const AdminUsersPage = lazy(() => import("@/pages/admin/UsersPage"));
-const AdminFilesPage = lazy(() => import("@/pages/admin/FilesPage"));
-const AdminAccessLogsPage = lazy(() => import("@/pages/admin/AccessLogsPage"));
-const AdminRiskPage = lazy(() => import("@/pages/admin/RiskPage"));
-const AdminAlertsPage = lazy(() => import("@/pages/admin/AlertsPage"));
-const AdminDeceptionPage = lazy(() => import("@/pages/admin/DeceptionPage"));
-const AuditLogPage = lazy(() => import("@/pages/admin/AuditLogPage"));
-const AdminAnalyticsPage = lazy(() => import("@/pages/admin/AnalyticsPage"));
-const SettingsPage = lazy(() => import("@/pages/admin/SettingsPage"));
-const AdminSecurityPage = lazy(() => import("@/pages/admin/SecurityPage"));
+import AdminDashboardPage from "@/pages/admin/DashboardPage";
+import AdminUsersPage from "@/pages/admin/UsersPage";
+import AdminFilesPage from "@/pages/admin/FilesPage";
+import AdminAccessLogsPage from "@/pages/admin/AccessLogsPage";
+import AdminRiskPage from "@/pages/admin/RiskPage";
+import AdminAlertsPage from "@/pages/admin/AlertsPage";
+import AdminDeceptionPage from "@/pages/admin/DeceptionPage";
+import AuditLogPage from "@/pages/admin/AuditLogPage";
+import AdminAnalyticsPage from "@/pages/admin/AnalyticsPage";
+import SettingsPage from "@/pages/admin/SettingsPage";
+import AdminSecurityPage from "@/pages/admin/SecurityPage";
 
 function Page({ children }: { children: ReactNode }) {
   return <Suspense fallback={<LoadingState />}>{children}</Suspense>;

@@ -361,6 +361,106 @@ def run_live_simulation(scenario_id: str = "ALL") -> dict[str, Any]:
             "summary": "Enforces geolocation telemetry at sign-in across all three roles before any session is created.",
         })
 
+        # 8. Cross-Department Approval Timer Expiry -> MODIFIED + Invisible Metadata Trace ID
+        f8 = {
+            "time_deviation": 0.35,
+            "device_consistency": 0.0,
+            "location_consistency": 0.15,
+            "access_frequency": 0.45,
+            "file_sensitivity": 0.85,
+            "anomaly_score": 0.64,
+        }
+        raw8 = round(max(0.75, risk_engine.calculate_risk(f8)), 4)
+        trust8 = 0.68
+        eff8 = round(trust_engine.apply_trust(raw8, trust8), 4)
+        mod_cross_path, _ = deception_engine.generate_modified_file(str(payroll_file))
+        cross_trace_id = "TRACE-XDEPT-774B"
+        scenarios.append({
+            "id": "cross_dept_timer_trace",
+            "title": "Cross-Dept Approval Timer → Invisible Trace ID",
+            "subtitle": "Admin approval timer expires; first 2 attempts serve realistic modified data with hidden metadata Trace ID",
+            "category": "MODIFIED",
+            "user_context": {
+                "username": "alice.chen",
+                "role": "USER",
+                "department": "Engineering",
+                "device": "eng-macbook-01",
+                "location": "HQ-Bengaluru (12.9716, 77.5946)",
+                "target_file": "q4_payroll_summary.txt (Finance)",
+                "file_sensitivity": 0.85,
+            },
+            "stages": [
+                _build_stage("Auth & Geo", "PASS", "Authenticated + OpenStreetMap GPS verified"),
+                _build_stage("Static RBAC", "WARN", "Cross-dept request queued for Admin Approval Timer (2:00)"),
+                _build_stage("Feature & IF", "WARN", "Timer expired -> Cross-department high-risk escalation"),
+                _build_stage("Risk & Trust", "WARN", f"Raw {raw8:.2f} -> Effective {eff8:.2f} (Attempt 1 of 2)"),
+                _build_stage("Policy Engine", "WARN", f"Decision: MODIFIED · Hidden Metadata {cross_trace_id}"),
+                _build_stage("Containment", "TRAP", "Realistic fake values delivered; invisible Trace ID tracks leaks"),
+            ],
+            "metrics": {
+                "raw_risk": raw8,
+                "anomaly_score": 0.64,
+                "trust_score": trust8,
+                "effective_risk": eff8,
+                "unblock_multiplier": 1.0,
+                "decision": "MODIFIED",
+            },
+            "preview": (
+                f"[Invisible File Metadata: {cross_trace_id}]\n"
+                + Path(mod_cross_path).read_text(encoding="utf-8", errors="replace").strip()
+            ),
+            "summary": "When an admin approval timer expires on a cross-department request, the first 2 attempts return realistic modified data stamped with an invisible metadata Trace ID.",
+        })
+
+        # 9. Same-Department Behavioral Risk (OSM Geo + Off-Hours + Burst + New Machine)
+        f9 = {
+            "time_deviation": 0.90,
+            "device_consistency": 1.0,
+            "location_consistency": 0.88,
+            "access_frequency": 0.85,
+            "file_sensitivity": 0.80,
+            "anomaly_score": 0.89,
+        }
+        raw9 = round(risk_engine.calculate_risk(f9), 4)
+        trust9 = 0.55
+        eff9 = round(trust_engine.apply_trust(raw9, trust9), 4)
+        pol9 = policy_engine.evaluate(f9, eff9, trust9)
+        dec9, reason9 = pol9["response_mode"], pol9["reason"]
+        decoy9_path, _ = deception_engine.generate_decoy(str(payroll_file))
+        scenarios.append({
+            "id": "same_dept_behavioral_geo",
+            "title": "Same-Dept Behavioral Risk (OSM Geo & Off-Hours)",
+            "subtitle": "Evaluated on OpenStreetMap GPS drift, request burst, 02:15 local off-hours, and new machine",
+            "category": "DECOY" if dec9 == "DECOY" else "MODIFIED",
+            "user_context": {
+                "username": "priya.nair",
+                "role": "ANALYST",
+                "department": "Finance",
+                "device": "new-unknown-laptop-99",
+                "location": "Remote-Drift (19.0760, 72.8777)",
+                "target_file": "q4_payroll_summary.txt (Finance)",
+                "file_sensitivity": 0.80,
+            },
+            "stages": [
+                _build_stage("Auth & Geo", "WARN", "OpenStreetMap GPS drift + 02:15 AM local off-hours"),
+                _build_stage("Static RBAC", "PASS", "Same-department Finance access permitted"),
+                _build_stage("Feature & IF", "BLOCK", "New machine (1.00) + burst (0.85) + IF anomaly 0.89"),
+                _build_stage("Risk & Trust", "BLOCK", f"Raw {raw9:.2f} -> Effective {eff9:.2f} (Trust {trust9:.2f})"),
+                _build_stage("Policy Engine", "TRAP", f"Decision: {dec9} ({reason9})"),
+                _build_stage("Containment", "TRAP", "Deceptive payload served; live marker flagged red on OSM map"),
+            ],
+            "metrics": {
+                "raw_risk": raw9,
+                "anomaly_score": 0.89,
+                "trust_score": trust9,
+                "effective_risk": eff9,
+                "unblock_multiplier": 1.0,
+                "decision": dec9,
+            },
+            "preview": Path(decoy9_path).read_text(encoding="utf-8", errors="replace").strip(),
+            "summary": "Even within the same department, OpenStreetMap location drift, off-hours timing, high request count, and a new machine trigger adaptive deception.",
+        })
+
         if scenario_id != "ALL":
             filtered = [s for s in scenarios if s["id"] == scenario_id]
             if not filtered:

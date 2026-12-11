@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { Bell, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Play } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link } from "react-router-dom";
 import { HelpCircle, KeyRound, ShieldCheck, UserCheck } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
 import { useAlerts } from "@/features/alerts/useAlerts";
 import { roleLabel } from "@/features/navigation/navConfig";
-import { ProjectSimulationModal } from "@/features/demo/ProjectSimulationModal";
 import { ThemeToggleButton } from "@/features/theme/ThemeToggleButton";
 import type { AuthenticatedIdentity } from "@/types/auth";
 
@@ -102,10 +101,9 @@ export function Topbar({
   desktopSidebarOpen?: boolean;
   onToggleDesktopSidebar?: () => void;
 }) {
-  const [demoOpen, setDemoOpen] = useState(false);
   const alertsPath = user.role === "ADMIN" ? "/admin/alerts" : "/analyst/alerts";
   return (
-    <header className="relative z-30 flex h-16 shrink-0 items-center justify-between border-b border-[color:var(--color-border-default)] bg-[color:var(--color-bg-raised)]/90 px-4 sm:px-6 backdrop-blur-md">
+    <header className="relative z-30 flex h-16 shrink-0 items-center justify-between border-b border-[color:var(--color-border-default)] bg-[color:var(--color-bg-raised)] px-4 sm:px-6">
       <div className="flex items-center gap-3 flex-1 max-w-md">
         <button onClick={onOpenMobileNav} aria-label="Open navigation" className="text-[color:var(--color-text-secondary)] hover:text-[color:var(--color-text-primary)] lg:hidden">
           <Menu size={20} />
@@ -125,21 +123,10 @@ export function Topbar({
       </div>
 
       <div className="ml-auto flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => setDemoOpen(true)}
-          className="flex items-center gap-1.5 rounded-lg border border-[color:var(--color-primary-500)]/40 bg-[color:var(--color-primary-500)]/10 px-3 py-1.5 text-xs font-semibold text-[color:var(--color-primary-400)] hover:bg-[color:var(--color-primary-500)]/20 transition-all shadow-[var(--shadow-glow-primary)]"
-          title="Run end-to-end ADCS & Sandbox simulation"
-        >
-          <Play size={14} />
-          <span>Run Simulation</span>
-        </button>
         {(user.role === "ANALYST" || user.role === "ADMIN") && <AlertsIndicator to={alertsPath} />}
         <ThemeToggleButton />
         <ProfileMenu user={user} />
       </div>
-
-      {demoOpen && <ProjectSimulationModal open={demoOpen} onClose={() => setDemoOpen(false)} />}
     </header>
   );
 }

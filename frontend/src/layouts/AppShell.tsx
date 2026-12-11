@@ -54,8 +54,8 @@ export function AppShell() {
             key={location.pathname}
             className={
               desktopSidebarOpen
-                ? "cyber-page-enter mx-auto max-w-7xl transition-all duration-200"
-                : "cyber-page-enter mx-auto w-full max-w-none transition-all duration-200"
+                ? "cyber-page-enter mx-auto max-w-7xl"
+                : "cyber-page-enter mx-auto w-full max-w-none"
             }
           >
             <Outlet />

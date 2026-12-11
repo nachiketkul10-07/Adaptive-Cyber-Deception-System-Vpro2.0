@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * Lightweight, pointer-events-none cybersecurity orbiting radar reticle
- * that smoothly follows the mouse cursor across all portals.
+ * that smoothly follows the mouse cursor across all portals without
+ * triggering React re-renders on mousemove.
  */
 export function CyberCursorReticle() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [locked, setLocked] = useState(false);
+  const outerRingRef = useRef<HTMLDivElement>(null);
+  const innerRingRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -19,28 +20,55 @@ export function CyberCursorReticle() {
     let currentX = -100;
     let currentY = -100;
     let rafId = 0;
+    let isVisible = false;
+    let isLocked = false;
+
+    function setOpacity(visible: boolean) {
+      if (isVisible === visible) return;
+      isVisible = visible;
+      if (containerRef.current) {
+        containerRef.current.style.opacity = visible ? "1" : "0";
+      }
+    }
+
+    function setLockedState(locked: boolean) {
+      if (isLocked === locked) return;
+      isLocked = locked;
+      if (outerRingRef.current) {
+        outerRingRef.current.classList.toggle("scale-75", locked);
+        outerRingRef.current.classList.toggle("scale-100", !locked);
+        outerRingRef.current.classList.toggle("border-[#19d3a2]", locked);
+      }
+      if (innerRingRef.current) {
+        innerRingRef.current.classList.toggle("scale-90", locked);
+        innerRingRef.current.classList.toggle("scale-100", !locked);
+        innerRingRef.current.classList.toggle("border-[#f43f5e]", locked);
+      }
+    }
 
     function onMouseMove(e: MouseEvent) {
       targetX = e.clientX;
       targetY = e.clientY;
-      setVisible(true);
+      setOpacity(true);
 
       const target = e.target as HTMLElement | null;
-      const isInteractive = Boolean(
+      const interactive = Boolean(
         target?.closest("button, a, input, select, .cyber-card, .cyber-row"),
       );
-      setLocked(isInteractive);
+      setLockedState(interactive);
     }
 
     function onMouseLeave() {
-      setVisible(false);
+      setOpacity(false);
     }
 
     function animate() {
-      currentX += (targetX - currentX) * 0.22;
-      currentY += (targetY - currentY) * 0.22;
-      if (containerRef.current) {
-        containerRef.current.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
+      if (isVisible) {
+        currentX += (targetX - currentX) * 0.28;
+        currentY += (targetY - currentY) * 0.28;
+        if (containerRef.current) {
+          containerRef.current.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
+        }
       }
       rafId = window.requestAnimationFrame(animate);
     }
@@ -56,28 +84,25 @@ export function CyberCursorReticle() {
     };
   }, []);
 
-  if (!visible) return null;
-
   return (
     <div
       ref={containerRef}
       aria-hidden="true"
+      style={{ opacity: 0, willChange: "transform" }}
       className="pointer-events-none fixed left-0 top-0 z-[9999] -ml-5 -mt-5 h-10 w-10"
     >
       {/* Outer Watermelon Mint dashed radar ring */}
       <div
-        className={`absolute inset-0 rounded-full border border-dashed border-[#19d3a2]/75 transition-transform duration-200 ${
-          locked ? "scale-75 border-[#19d3a2]" : "scale-100"
-        } cyber-orbit-cw`}
+        ref={outerRingRef}
+        className="absolute inset-0 scale-100 rounded-full border border-dashed border-[#19d3a2]/75 transition-transform duration-150 cyber-orbit-cw"
       >
         <span className="absolute -top-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#19d3a2] shadow-[0_0_6px_#19d3a2]" />
       </div>
 
       {/* Inner Watermelon Coral complete highlighted circle */}
       <div
-        className={`absolute inset-1.5 rounded-full border-2 border-[#fb7185]/90 shadow-[0_0_10px_rgba(244,63,94,0.55),inset_0_0_6px_rgba(244,63,94,0.25)] transition-transform duration-200 ${
-          locked ? "scale-90 border-[#f43f5e] shadow-[0_0_14px_rgba(244,63,94,0.85)]" : "scale-100"
-        } cyber-orbit-ccw`}
+        ref={innerRingRef}
+        className="absolute inset-1.5 scale-100 rounded-full border-2 border-[#fb7185]/90 shadow-[0_0_10px_rgba(244,63,94,0.55),inset_0_0_6px_rgba(244,63,94,0.25)] transition-transform duration-150 cyber-orbit-ccw"
       >
         <span className="absolute -bottom-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#fb7185] shadow-[0_0_8px_#f43f5e]" />
       </div>
