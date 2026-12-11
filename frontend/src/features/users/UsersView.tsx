@@ -14,6 +14,7 @@ import { useUsers } from "@/features/users/useUsers";
 import { CreateUserDialog } from "@/features/users/CreateUserDialog";
 import { EditUserDialog } from "@/features/users/EditUserDialog";
 import { UNBLOCK_REASON_OPTIONS } from "@/features/users/userOptions";
+import { UserLocationsMap } from "@/features/users/UserLocationsMap";
 import { useClientTable } from "@/lib/useClientTable";
 import { ApiError } from "@/lib/apiError";
 import type { LoginLocation, SystemUser } from "@/types/api";
@@ -238,6 +239,8 @@ export function UsersView() {
         <span><strong>Suspicious login location change needs review.</strong> Browser-reported locations are unverified signals and do not establish a person’s actual location. Review the related alert before taking action.</span>
       </div>}
       {locationQuery.isError && <p role="status" className="text-xs text-[color:var(--color-text-muted)]">Login-location telemetry is unavailable. User accounts remain available below.</p>}
+
+      <UserLocationsMap users={filteredUsers} />
 
       <Card className="p-5">
         {isLoading ? (
