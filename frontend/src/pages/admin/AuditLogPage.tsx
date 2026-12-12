@@ -18,7 +18,10 @@ export default function AuditLogPage() {
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["audit-log", page],
     queryFn: () => auditLogApi.list(limit, offset),
-    staleTime: 5000,
+    staleTime: 2_000,
+    refetchInterval: 4_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 
   const columns: Column<AuditEntry>[] = [

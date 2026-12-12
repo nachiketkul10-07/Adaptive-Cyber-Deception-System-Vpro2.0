@@ -5,7 +5,10 @@ export function useAccessEvents() {
   return useQuery({
     queryKey: ["access-events"],
     queryFn: accessEventsApi.list,
-    staleTime: 15_000,
+    staleTime: 2_000,
+    refetchInterval: 4_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 }

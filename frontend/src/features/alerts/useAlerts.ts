@@ -5,6 +5,9 @@ export function useAlerts() {
   return useQuery({
     queryKey: ["alerts"],
     queryFn: alertsApi.list,
-    staleTime: 15_000,
+    staleTime: 2_000,
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 }
