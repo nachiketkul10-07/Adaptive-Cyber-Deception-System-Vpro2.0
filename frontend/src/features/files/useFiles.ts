@@ -30,6 +30,14 @@ export function useUploadFile() {
   });
 }
 
+export function useDeleteFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => filesApi.delete(id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["files"] }),
+  });
+}
+
 export function sensitivityLabel(value: number): "Low" | "Medium" | "High" {
   if (value >= 0.7) return "High";
   if (value >= 0.4) return "Medium";

@@ -1751,21 +1751,82 @@ def update_file(
     return {"message": "File updated successfully", "file_id": file_id}
 
 
+@app.get("/files/{file_id}/preview")
+def preview_protected_file(
+    file_id: int,
+    current_user: dict = Depends(require_admin),
+):
+    resource = system_database.get_file_by_id(file_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    try:
+        file_path = Path(interceptor.validate_file(resource["filename"]))
+    except (FileNotFoundError, PermissionError) as exc:
+        raise HTTPException(status_code=404, detail="Uploaded file not found on disk.") from exc
+
+    raw = file_path.read_bytes()
+    size_bytes = len(raw)
+    ext = file_path.suffix.lstrip(".").lower()
+    text_exts = {"txt", "csv", "json", "log", "md", "yaml", "yml", "env", "py", "sql", "xml", "html", "ini", "conf"}
+    is_binary = ext not in text_exts
+    text_preview = None
+    if not is_binary:
+        text_preview = raw[:65536].decode("utf-8", errors="replace")
+        if len(raw) > 65536:
+            text_preview += "\n\n… (preview truncated at 64 KB; download original for full file)"
+
+    return {
+        "file_id": file_id,
+        "filename": resource["filename"],
+        "file_type": resource["file_type"],
+        "owner_department": resource["owner_department"],
+        "sensitivity": resource["sensitivity"],
+        "access_scope": resource["access_scope"],
+        "size_bytes": size_bytes,
+        "is_binary": is_binary,
+        "text_preview": text_preview,
+    }
+
+
+@app.get("/files/{file_id}/download")
+def download_protected_file_admin(
+    file_id: int,
+    current_user: dict = Depends(require_admin),
+):
+    resource = system_database.get_file_by_id(file_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    try:
+        file_path = Path(interceptor.validate_file(resource["filename"]))
+    except (FileNotFoundError, PermissionError) as exc:
+        raise HTTPException(status_code=404, detail="Uploaded file not found on disk.") from exc
+
+    return FileResponse(path=str(file_path), filename=file_path.name)
+
+
 @app.delete("/files/{file_id}")
 def delete_file(
     file_id: int,
     current_user: dict = Depends(require_recent_step_up)
 ):
-    if system_database.get_file_by_id(file_id) is None:
+    resource = system_database.get_file_by_id(file_id)
+    if resource is None:
         raise HTTPException(status_code=404, detail="Resource not found.")
+    filename = resource["filename"]
     system_database.delete_file(
         file_id,
         transaction_hook=lambda connection: audit(
             actor=current_user["username"], action="FILE_DELETED",
-            target=str(file_id), detail=f"Deleted file ID {file_id}",
+            target=filename, detail=f"Deleted file '{filename}' (ID {file_id})",
             status="OK", connection=connection,
         ),
     )
+    try:
+        file_path = Path(interceptor.validate_file(filename))
+        if file_path.is_file():
+            file_path.unlink()
+    except (FileNotFoundError, PermissionError, OSError):
+        pass
     return {"message": "File deleted successfully", "file_id": file_id}
 
 

@@ -74,6 +74,19 @@ export const filesApi = {
     }),
   update: (id: number, input: Partial<ProtectedFile>) =>
     apiRequest<{ message: string; file_id: number }>(`/files/${id}`, { method: "PATCH", body: input }),
+  preview: (id: number) =>
+    apiRequest<{
+      file_id: number;
+      filename: string;
+      file_type: string;
+      owner_department: string;
+      sensitivity: number;
+      access_scope: string;
+      size_bytes: number;
+      is_binary: boolean;
+      text_preview: string | null;
+    }>(`/files/${id}/preview`),
+  downloadOriginal: (id: number) => apiRequestRaw(`/files/${id}/download`),
   delete: (id: number) => apiRequest<{ message: string; file_id: number }>(`/files/${id}`, { method: "DELETE" }),
 };
 

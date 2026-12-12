@@ -488,3 +488,53 @@ def test_admin_can_unsandbox_sandboxed_user(admin_context):
     user_row = system_database.get_user_by_id(user_id)
     assert user_row["containment_state"] == "NORMAL"
     assert user_client.get("/files", headers=user_headers).json()["suspicious_mode"] is False
+
+
+def test_admin_can_preview_download_and_delete_uploaded_file(admin_context):
+    import base64
+    admin_client, _, _, admin_headers = admin_context
+    user_client, _, _, _, user_headers = _create_logged_in_user()
+
+    filename = f"admin_view_del_{uuid.uuid4().hex[:6]}.txt"
+    payload_bytes = b"Department: Legal & Compliance\nConfidential Clause: 42-B\n"
+    up_resp = admin_client.post(
+        "/files/upload",
+        json={
+            "filename": filename,
+            "content_base64": base64.b64encode(payload_bytes).decode("ascii"),
+            "owner_department": "Legal & Compliance",
+            "sensitivity": 0.75,
+            "file_type": "txt",
+            "access_scope": "ROLE:ANALYST,ROLE:ADMIN",
+        },
+        headers=admin_headers,
+    )
+    assert up_resp.status_code == 200, up_resp.text
+    file_row = system_database.get_file_by_filename(filename)
+    assert file_row is not None
+    file_id = file_row["id"]
+
+    # Non-admin cannot preview or download via admin endpoints
+    assert user_client.get(f"/files/{file_id}/preview", headers=user_headers).status_code == 403
+    assert user_client.get(f"/files/{file_id}/download", headers=user_headers).status_code == 403
+
+    # Admin previews uploaded file
+    prev_resp = admin_client.get(f"/files/{file_id}/preview", headers=admin_headers)
+    assert prev_resp.status_code == 200, prev_resp.text
+    prev_body = prev_resp.json()
+    assert prev_body["filename"] == filename
+    assert prev_body["is_binary"] is False
+    assert "Confidential Clause: 42-B" in prev_body["text_preview"]
+
+    # Admin downloads original uploaded file
+    dl_resp = admin_client.get(f"/files/{file_id}/download", headers=admin_headers)
+    assert dl_resp.status_code == 200
+    assert dl_resp.content == payload_bytes
+
+    # Admin deletes file -> removes DB record and file on disk
+    disk_path = Path(os.environ["ADCS_ORIGINALS_PATH"]) / filename
+    assert disk_path.is_file()
+    del_resp = admin_client.delete(f"/files/{file_id}", headers=admin_headers)
+    assert del_resp.status_code == 200, del_resp.text
+    assert system_database.get_file_by_id(file_id) is None
+    assert not disk_path.exists()

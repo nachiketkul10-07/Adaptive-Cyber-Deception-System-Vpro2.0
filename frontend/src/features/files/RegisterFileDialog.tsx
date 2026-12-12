@@ -2,11 +2,23 @@ import { useState } from "react";
 import { Upload } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { FormField, Input } from "@/components/ui/FormField";
+import { FormField, Input, Select } from "@/components/ui/FormField";
 import { useRegisterFile, useUploadFile } from "@/features/files/useFiles";
+import {
+  CORPORATE_DEPARTMENTS,
+  FILE_ACCESS_SCOPE_OPTIONS,
+  FILE_TYPE_OPTIONS,
+} from "@/features/users/userOptions";
 import { ApiError } from "@/lib/apiError";
 
-const initial = { filename: "", owner_department: "", sensitivity: "0.8", file_type: "", access_scope: "ALL" };
+const initial = {
+  filename: "",
+  owner_department: "Security",
+  sensitivity: "0.8",
+  file_type: "txt",
+  access_scope: "ALL",
+  custom_user_scope: "",
+};
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -50,6 +62,14 @@ export function RegisterFileDialog({ open, onClose }: { open: boolean; onClose: 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const resolvedScope =
+      form.access_scope === "CUSTOM_USER"
+        ? `USER:${form.custom_user_scope.trim().replace(/^USER:/i, "")}`
+        : form.access_scope.trim() || "ALL";
+    if (form.access_scope === "CUSTOM_USER" && !form.custom_user_scope.trim()) {
+      setError("Please enter a username for the USER:<username> access scope.");
+      return;
+    }
     try {
       if (selectedFile) {
         const buffer = await selectedFile.arrayBuffer();
@@ -60,10 +80,16 @@ export function RegisterFileDialog({ open, onClose }: { open: boolean; onClose: 
           owner_department: form.owner_department.trim(),
           sensitivity: Number(form.sensitivity),
           file_type: form.file_type.trim() || "txt",
-          access_scope: form.access_scope.trim() || "ALL",
+          access_scope: resolvedScope,
         });
       } else {
-        await registerFile.mutateAsync({ ...form, sensitivity: Number(form.sensitivity) });
+        await registerFile.mutateAsync({
+          filename: form.filename.trim(),
+          owner_department: form.owner_department.trim(),
+          file_type: form.file_type.trim() || "txt",
+          sensitivity: Number(form.sensitivity),
+          access_scope: resolvedScope,
+        });
       }
       handleClose();
     } catch (err) {
@@ -114,7 +140,7 @@ export function RegisterFileDialog({ open, onClose }: { open: boolean; onClose: 
                 <button
                   key={sample.name}
                   type="button"
-                  onClick={() => setForm({ filename: sample.name, owner_department: sample.dept, file_type: sample.type, sensitivity: sample.sens, access_scope: "ALL" })}
+                  onClick={() => setForm({ ...initial, filename: sample.name, owner_department: sample.dept, file_type: sample.type, sensitivity: sample.sens, access_scope: "ALL" })}
                   className="rounded border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-2)] px-1.5 py-0.5 text-[11px] font-mono text-[color:var(--color-primary-400)] hover:bg-[color:var(--color-surface-3)]"
                 >
                   {sample.name}
@@ -124,10 +150,32 @@ export function RegisterFileDialog({ open, onClose }: { open: boolean; onClose: 
           )}
         </FormField>
         <FormField label="Owner department" htmlFor="new-owner-department">
-          <Input id="new-owner-department" value={form.owner_department} onChange={(e) => setForm({ ...form, owner_department: e.target.value })} placeholder="e.g. Finance, HR, Engineering" required />
+          <Select
+            id="new-owner-department"
+            value={form.owner_department}
+            onChange={(e) => setForm({ ...form, owner_department: e.target.value })}
+            required
+          >
+            {CORPORATE_DEPARTMENTS.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
+          </Select>
         </FormField>
         <FormField label="File type" htmlFor="new-file-type">
-          <Input id="new-file-type" value={form.file_type} onChange={(e) => setForm({ ...form, file_type: e.target.value })} placeholder="e.g. txt, csv, docx, xlsx, pdf" required />
+          <Select
+            id="new-file-type"
+            value={FILE_TYPE_OPTIONS.includes(form.file_type as (typeof FILE_TYPE_OPTIONS)[number]) ? form.file_type : "txt"}
+            onChange={(e) => setForm({ ...form, file_type: e.target.value })}
+            required
+          >
+            {FILE_TYPE_OPTIONS.map((ext) => (
+              <option key={ext} value={ext}>
+                {ext.toUpperCase()} (.{ext})
+              </option>
+            ))}
+          </Select>
         </FormField>
         <FormField label="Sensitivity (0.0–1.0)" htmlFor="new-sensitivity">
           <Input
@@ -142,8 +190,30 @@ export function RegisterFileDialog({ open, onClose }: { open: boolean; onClose: 
           />
         </FormField>
         <FormField label="Access scope" htmlFor="new-access-scope">
-          <Input id="new-access-scope" value={form.access_scope} onChange={(e) => setForm({ ...form, access_scope: e.target.value })} placeholder="ALL, DEPARTMENT, USER:name, ROLE:ANALYST" required />
+          <Select
+            id="new-access-scope"
+            value={form.access_scope}
+            onChange={(e) => setForm({ ...form, access_scope: e.target.value })}
+            required
+          >
+            {FILE_ACCESS_SCOPE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </Select>
         </FormField>
+        {form.access_scope === "CUSTOM_USER" && (
+          <FormField label="Target username (USER:<username>)" htmlFor="new-custom-user-scope">
+            <Input
+              id="new-custom-user-scope"
+              value={form.custom_user_scope}
+              onChange={(e) => setForm({ ...form, custom_user_scope: e.target.value })}
+              placeholder="e.g. alice.chen"
+              required
+            />
+          </FormField>
+        )}
         {error && <p className="text-sm text-[color:var(--color-critical-400)]">{error}</p>}
       </form>
     </Modal>

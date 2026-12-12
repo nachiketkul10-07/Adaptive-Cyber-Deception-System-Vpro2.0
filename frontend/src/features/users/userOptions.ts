@@ -29,6 +29,28 @@ export const RESOURCE_SCOPE_OPTIONS = [
   { value: "ROLE:ADMIN", label: "ROLE:ADMIN — Administrator-scoped resources" },
 ] as const;
 
+export const FILE_ACCESS_SCOPE_OPTIONS = [
+  { value: "ALL", label: "ALL — Organization-wide (All Departments & Roles)" },
+  { value: "DEPARTMENT", label: "DEPARTMENT — Owner Department Only" },
+  { value: "ROLE:USER", label: "ROLE:USER — Employees Only" },
+  { value: "ROLE:ANALYST", label: "ROLE:ANALYST — Security Analysts Only" },
+  { value: "ROLE:ADMIN", label: "ROLE:ADMIN — Administrators Only" },
+  { value: "ROLE:ANALYST,ROLE:ADMIN", label: "ROLE:ANALYST,ROLE:ADMIN — Analysts & Administrators" },
+  { value: "CUSTOM_USER", label: "USER:<username> — Specific User Only" },
+] as const;
+
+export const FILE_TYPE_OPTIONS = [
+  "txt",
+  "csv",
+  "pdf",
+  "docx",
+  "xlsx",
+  "json",
+  "log",
+  "yaml",
+  "md",
+] as const;
+
 export const UNBLOCK_REASON_OPTIONS = [
   {
     value: "VERIFIED_FALSE_POSITIVE",
