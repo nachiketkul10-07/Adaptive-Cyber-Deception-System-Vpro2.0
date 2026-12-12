@@ -55,7 +55,7 @@ export const usersApi = {
 };
 
 export const filesApi = {
-  list: () => apiRequest<{ count: number; files: ProtectedFile[]; suspicious_mode?: boolean; controlled_environment?: boolean }>("/files"),
+  list: () => apiRequest<{ count: number; files: ProtectedFile[]; suspicious_mode?: boolean; controlled_environment?: boolean; pre_approved_files?: string[] }>("/files"),
   get: (id: number) => apiRequest<{ file: ProtectedFile }>(`/files/${id}`),
   create: (input: Partial<ProtectedFile> & { filename: string; owner_department: string; sensitivity: number; file_type: string }) =>
     apiRequest<{ message: string; filename: string; resource_id: string }>("/files", { method: "POST", body: input }),
@@ -167,6 +167,14 @@ export const timedFileRequestsApi = {
   deny: (uuid: string, note?: string) =>
     apiRequest<TimedFileRequest>(`/file-requests/${uuid}/deny`, { method: "POST", body: { note } }),
   download: (uuid: string) => apiRequestRaw(`/file-requests/${uuid}/download`),
+};
+
+export const preApprovalsApi = {
+  list: () => apiRequest<{ count: number; pre_approvals: import("@/types/api").FilePreApproval[] }>("/file-pre-approvals"),
+  create: (input: { username: string; filename: string; note?: string }) =>
+    apiRequest<import("@/types/api").FilePreApproval>("/file-pre-approvals", { method: "POST", body: input }),
+  revoke: (uuid: string) =>
+    apiRequest<{ message: string; pre_approval_uuid: string }>(`/file-pre-approvals/${uuid}/revoke`, { method: "POST" }),
 };
 
 export const sandboxApi = {

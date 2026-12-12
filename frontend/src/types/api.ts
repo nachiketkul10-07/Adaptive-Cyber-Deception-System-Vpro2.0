@@ -274,3 +274,14 @@ export interface TimedFileRequest {
   response_mode?: string | null;
   trace_id?: string | null;
 }
+
+export interface FilePreApproval {
+  pre_approval_uuid: string;
+  username: string;
+  filename: string;
+  approved_by: string;
+  note: string | null;
+  status: "ACTIVE" | "USED" | "REVOKED";
+  created_at: string;
+  used_at: string | null;
+}

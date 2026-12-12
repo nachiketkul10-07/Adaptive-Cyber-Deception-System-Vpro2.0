@@ -28,6 +28,7 @@ export function MyFilesView() {
   const [feedback, setFeedback] = useState<{ file: string; ok: boolean; message: string } | null>(null);
 
   const isSuspicious = Boolean(data?.suspicious_mode);
+  const preApprovedFiles = new Set(data?.pre_approved_files ?? []);
   const userDept = session.status === "authenticated" ? (session.user.department ?? "").trim().toLowerCase() : "";
   const username = session.status === "authenticated" ? session.user.username : "";
 
@@ -101,6 +102,21 @@ export function MyFilesView() {
         const scope = (r.access_scope ?? "").trim().toUpperCase();
         const fileDept = (r.owner_department ?? "").trim().toLowerCase();
         const isOwnOrAll = scope === "ALL" || (Boolean(userDept) && fileDept === userDept);
+        const isPreApproved = preApprovedFiles.has(r.filename);
+
+        if (isPreApproved) {
+          return (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={downloadingFile === r.filename}
+              onClick={() => void handleDirectDownload(r)}
+              title="One-time administrator pre-approval active"
+            >
+              <Download size={14} /> {downloadingFile === r.filename ? "Downloading…" : "Pre-Approved · Download"}
+            </Button>
+          );
+        }
 
         if (!isSuspicious && isOwnOrAll) {
           return (

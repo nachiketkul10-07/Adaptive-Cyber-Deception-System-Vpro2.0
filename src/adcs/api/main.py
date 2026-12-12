@@ -236,9 +236,12 @@ def _resource_allowed(user: dict, resource: dict) -> bool:
 
 
 def _list_user_files(user: dict):
+    username = user.get("username") or ""
     files = []
     for resource in system_database.get_files():
-        if not _resource_allowed(user, resource):
+        is_enabled = (resource.get("status") or "").strip().upper() == "ENABLED"
+        has_pre_approval = is_enabled and system_database.get_active_pre_approval(username, resource["filename"]) is not None
+        if not has_pre_approval and not _resource_allowed(user, resource):
             continue
         try:
             interceptor.validate_file(resource["filename"])
@@ -569,7 +572,11 @@ def access_file(
                 status_code=503,
                 detail="Protected resource metadata is temporarily unavailable.",
             ) from error
-        if resource is None or not _resource_allowed(current_user, resource):
+        active_pre_approval = None
+        if resource is not None and (resource.get("status") or "").strip().upper() == "ENABLED":
+            active_pre_approval = system_database.get_active_pre_approval(current_user["username"], request.filename)
+
+        if resource is None or (active_pre_approval is None and not _resource_allowed(current_user, resource)):
             audit(
                 actor=current_user["username"],
                 action="RESOURCE_ACCESS_DENIED",
@@ -579,7 +586,7 @@ def access_file(
             )
             raise HTTPException(status_code=404, detail="Access unavailable.")
 
-        if (current_user.get("role") or "").upper() == "USER":
+        if (current_user.get("role") or "").upper() == "USER" and active_pre_approval is None:
             open_alerts = []
             try:
                 open_alerts = [
@@ -768,7 +775,12 @@ def access_file(
         # requests in MEDIUM (MODIFIED) mode to observe attacker behavior before
         # serving DECOY and sandboxing the account on the 3rd request.
         increment_decoy_observation = False
-        if not is_sandboxed and response_mode == "DECOY":
+        if active_pre_approval is not None:
+            response_mode = "ORIGINAL"
+            risk_level = "LOW"
+            policy_name = "ADMIN_ONE_TIME_PRE_APPROVAL"
+            policy_reason = f"Pre-approved once by {active_pre_approval['approved_by']}"
+        elif not is_sandboxed and response_mode == "DECOY":
             obs_count = system_database.get_decoy_observation_count(request.username)
             if obs_count < 2:
                 response_mode = "MODIFIED"
@@ -993,6 +1005,11 @@ def access_file(
                             (trace_id, persisted_event_id),
                         )
 
+            if active_pre_approval is not None:
+                system_database.consume_file_pre_approval(
+                    active_pre_approval["pre_approval_uuid"],
+                    connection=connection,
+                )
             if increment_decoy_observation:
                 system_database.increment_decoy_observation_count(
                     request.username,
@@ -1579,10 +1596,15 @@ def get_files(http_request: Request, current_user: dict = Depends(require_user))
             item["decoy_count"] = c["DECOY"]
             enriched.append(item)
         files = enriched
+    pre_approved_files = [
+        p["filename"]
+        for p in system_database.list_file_pre_approvals(username=current_user["username"], status="ACTIVE")
+    ]
     return {
         "count": len(files),
         "files": files,
         "suspicious_mode": _is_user_suspicious(current_user),
+        "pre_approved_files": pre_approved_files,
     }
 
 
@@ -2715,12 +2737,19 @@ def create_timed_file_request(
         raise HTTPException(status_code=404, detail="Protected file not found.")
 
     try:
-        Path(interceptor.validate_file(request.filename))
+        file_path = Path(interceptor.validate_file(request.filename))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Protected file is missing on disk.") from exc
 
-    # Static sensitivity & scope checks
-    if not current_user.get("role") == "ADMIN":
+    is_enabled = (resource.get("status") or "").strip().upper() == "ENABLED"
+    active_pre_approval = (
+        system_database.get_active_pre_approval(username, request.filename)
+        if is_enabled
+        else None
+    )
+
+    # Static sensitivity & scope checks (bypassed only when explicit active admin pre-approval exists)
+    if not current_user.get("role") == "ADMIN" and active_pre_approval is None:
         ceiling = float(current_user.get("sensitivity_ceiling") if current_user.get("sensitivity_ceiling") is not None else 1.0)
         if float(resource["sensitivity"]) > ceiling:
             audit(username, "FILE_ACCESS_DENIED", request.filename, "Sensitivity exceeds user ceiling", "DENIED")
@@ -2787,6 +2816,26 @@ def create_timed_file_request(
         effective_risk=round(effective_risk, 4),
         trust_score=round(trust_value, 4),
     )
+
+    if active_pre_approval is not None:
+        system_database.consume_file_pre_approval(active_pre_approval["pre_approval_uuid"])
+        resolved_row = system_database.resolve_file_access_request(
+            request_uuid,
+            status="APPROVED",
+            resolved_by=active_pre_approval["approved_by"],
+            response_mode="ORIGINAL",
+            admin_note=active_pre_approval.get("note") or "One-time pre-approval by administrator",
+            generated_path=str(file_path),
+        )
+        audit(
+            actor=username,
+            action="FILE_PRE_APPROVAL_USED",
+            target=request.filename,
+            detail=f"Consumed pre-approval {active_pre_approval['pre_approval_uuid']} for request {request_uuid}",
+            status="OK",
+        )
+        return _serialize_file_request(resolved_row or row, include_internal=current_user.get("role") == "ADMIN")
+
     audit(
         actor=username,
         action="FILE_ACCESS_REQUESTED",
@@ -2795,6 +2844,67 @@ def create_timed_file_request(
         status="PENDING",
     )
     return _serialize_file_request(row, include_internal=current_user.get("role") == "ADMIN")
+
+
+class FilePreApprovalCreateRequest(BaseModel):
+    username: str
+    filename: str
+    note: str | None = None
+
+
+@app.get("/file-pre-approvals")
+def list_file_pre_approvals_admin(current_user: dict = Depends(require_admin)):
+    items = system_database.list_file_pre_approvals()
+    return {"count": len(items), "pre_approvals": items}
+
+
+@app.post("/file-pre-approvals")
+def create_file_pre_approval_admin(
+    data: FilePreApprovalCreateRequest,
+    current_user: dict = Depends(require_admin),
+):
+    from adcs.api.auth import get_user_by_username
+    target_user = get_user_by_username(data.username.strip())
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Target user not found.")
+    resource = system_database.get_file_by_filename(data.filename.strip())
+    if not resource:
+        raise HTTPException(status_code=404, detail="Protected file not found.")
+
+    pre_uuid = f"PRE-{secrets.token_hex(6).upper()}"
+    created = system_database.create_file_pre_approval(
+        pre_approval_uuid=pre_uuid,
+        username=target_user["username"],
+        filename=resource["filename"],
+        approved_by=current_user["username"],
+        note=(data.note or "").strip() or None,
+    )
+    audit(
+        actor=current_user["username"],
+        action="FILE_PRE_APPROVAL_CREATED",
+        target=resource["filename"],
+        detail=f"Pre-approved 1-time access for {target_user['username']} ({pre_uuid})",
+        status="OK",
+    )
+    return created
+
+
+@app.post("/file-pre-approvals/{pre_approval_uuid}/revoke")
+def revoke_file_pre_approval_admin(
+    pre_approval_uuid: str,
+    current_user: dict = Depends(require_admin),
+):
+    ok = system_database.revoke_file_pre_approval(pre_approval_uuid)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Active pre-approval not found.")
+    audit(
+        actor=current_user["username"],
+        action="FILE_PRE_APPROVAL_REVOKED",
+        target=pre_approval_uuid,
+        detail=f"Revoked pre-approval {pre_approval_uuid}",
+        status="OK",
+    )
+    return {"message": "Pre-approval revoked", "pre_approval_uuid": pre_approval_uuid}
 
 
 @app.get("/file-requests/mine")

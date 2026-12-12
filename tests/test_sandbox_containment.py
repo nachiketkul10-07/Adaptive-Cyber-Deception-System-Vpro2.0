@@ -594,3 +594,55 @@ def test_admin_can_list_and_preview_file_variants(admin_context):
     assert prev_resp.status_code == 200
     assert prev_resp.json()["trace_id"] == first_trace_id
     assert prev_resp.json()["text_preview"] is not None
+
+
+def test_admin_one_time_pre_approval_for_specific_file_and_user(admin_context):
+    import base64
+    admin_client, _, _, admin_headers = admin_context
+    user_client, _, username, _, user_headers = _create_logged_in_user()
+
+    # Cross-department sensitive file that normally requires approval
+    filename = f"exec_preapprove_{uuid.uuid4().hex[:6]}.txt"
+    payload = b"Board Minutes: Confidential M&A Strategy\n"
+    up_resp = admin_client.post(
+        "/files/upload",
+        json={
+            "filename": filename,
+            "content_base64": base64.b64encode(payload).decode("ascii"),
+            "owner_department": "Executive / Management",
+            "sensitivity": 0.90,
+            "file_type": "txt",
+            "access_scope": "DEPARTMENT",
+        },
+        headers=admin_headers,
+    )
+    assert up_resp.status_code == 200
+
+    # Normally user cannot download cross-dept / above-ceiling file directly
+    assert user_client.post("/files/access", json={"filename": filename}, headers=user_headers).status_code == 404
+
+    # Admin grants a 1-time pre-approval for this user & file
+    pre_resp = admin_client.post(
+        "/file-pre-approvals",
+        json={"username": username, "filename": filename, "note": "Approved for Q4 review"},
+        headers=admin_headers,
+    )
+    assert pre_resp.status_code == 200, pre_resp.text
+    pre_uuid = pre_resp.json()["pre_approval_uuid"]
+    assert pre_resp.json()["status"] == "ACTIVE"
+
+    # User's /files list shows it in pre_approved_files
+    user_files = user_client.get("/files", headers=user_headers).json()
+    assert filename in user_files["pre_approved_files"]
+
+    # First access succeeds with exact original content and consumes the 1-time pre-approval
+    dl_ok = user_client.post("/files/access", json={"filename": filename}, headers=user_headers)
+    assert dl_ok.status_code == 200, dl_ok.text
+    assert dl_ok.content == payload
+
+    # Pre-approval is now USED and second access reverts to normal denial/approval
+    listed_pre = admin_client.get("/file-pre-approvals").json()["pre_approvals"]
+    rec = next(p for p in listed_pre if p["pre_approval_uuid"] == pre_uuid)
+    assert rec["status"] == "USED"
+    assert filename not in user_client.get("/files", headers=user_headers).json()["pre_approved_files"]
+    assert user_client.post("/files/access", json={"filename": filename}, headers=user_headers).status_code == 404

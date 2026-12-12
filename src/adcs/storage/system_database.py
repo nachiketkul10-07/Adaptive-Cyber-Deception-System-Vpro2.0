@@ -209,6 +209,20 @@ class SystemDatabase:
             )
         """)
 
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS file_pre_approvals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                pre_approval_uuid TEXT UNIQUE NOT NULL,
+                username TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                approved_by TEXT NOT NULL,
+                note TEXT,
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                created_at TEXT NOT NULL,
+                used_at TEXT
+            )
+        """)
+
         connection.commit()
 
         connection.close()
@@ -1250,5 +1264,145 @@ class SystemDatabase:
                 (request_uuid,),
             )
             connection.commit()
+        finally:
+            connection.close()
+
+    def create_file_pre_approval(
+        self,
+        *,
+        pre_approval_uuid: str,
+        username: str,
+        filename: str,
+        approved_by: str,
+        note: str | None = None,
+    ) -> dict:
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute(
+                """
+                INSERT INTO file_pre_approvals (
+                    pre_approval_uuid, username, filename, approved_by, note, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?)
+                """,
+                (pre_approval_uuid, username, filename, approved_by, note, now),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return {
+            "pre_approval_uuid": pre_approval_uuid,
+            "username": username,
+            "filename": filename,
+            "approved_by": approved_by,
+            "note": note,
+            "status": "ACTIVE",
+            "created_at": now,
+            "used_at": None,
+        }
+
+    def list_file_pre_approvals(
+        self,
+        *,
+        username: str | None = None,
+        status: str | None = None,
+    ) -> list[dict]:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            clauses = []
+            params: list[str] = []
+            if username is not None:
+                clauses.append("username = ?")
+                params.append(username)
+            if status is not None:
+                clauses.append("status = ?")
+                params.append(status)
+            where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = connection.execute(
+                f"""
+                SELECT pre_approval_uuid, username, filename, approved_by, note, status, created_at, used_at
+                FROM file_pre_approvals
+                {where}
+                ORDER BY id DESC
+                """,
+                params,
+            ).fetchall()
+            return [
+                {
+                    "pre_approval_uuid": r[0],
+                    "username": r[1],
+                    "filename": r[2],
+                    "approved_by": r[3],
+                    "note": r[4],
+                    "status": r[5],
+                    "created_at": r[6],
+                    "used_at": r[7],
+                }
+                for r in rows
+            ]
+        finally:
+            connection.close()
+
+    def get_active_pre_approval(self, username: str, filename: str) -> dict | None:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            row = connection.execute(
+                """
+                SELECT pre_approval_uuid, username, filename, approved_by, note, status, created_at, used_at
+                FROM file_pre_approvals
+                WHERE username = ? AND filename = ? AND status = 'ACTIVE'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (username, filename),
+            ).fetchone()
+            if not row:
+                return None
+            return {
+                "pre_approval_uuid": row[0],
+                "username": row[1],
+                "filename": row[2],
+                "approved_by": row[3],
+                "note": row[4],
+                "status": row[5],
+                "created_at": row[6],
+                "used_at": row[7],
+            }
+        finally:
+            connection.close()
+
+    def consume_file_pre_approval(self, pre_approval_uuid: str, connection=None) -> None:
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        owns_connection = connection is None
+        if owns_connection:
+            connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute(
+                """
+                UPDATE file_pre_approvals
+                SET status = 'USED', used_at = ?
+                WHERE pre_approval_uuid = ? AND status = 'ACTIVE'
+                """,
+                (now, pre_approval_uuid),
+            )
+            if owns_connection:
+                connection.commit()
+        finally:
+            if owns_connection:
+                connection.close()
+
+    def revoke_file_pre_approval(self, pre_approval_uuid: str) -> bool:
+        connection = sqlite3.connect(self.database_path)
+        try:
+            cur = connection.execute(
+                """
+                UPDATE file_pre_approvals
+                SET status = 'REVOKED'
+                WHERE pre_approval_uuid = ? AND status = 'ACTIVE'
+                """,
+                (pre_approval_uuid,),
+            )
+            connection.commit()
+            return cur.rowcount > 0
         finally:
             connection.close()
