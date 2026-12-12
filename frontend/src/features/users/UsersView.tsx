@@ -225,7 +225,14 @@ function UserActions({ user }: { user: SystemUser }) {
 
 export function UsersView() {
   const { data, isLoading, isError, error, refetch } = useUsers();
-  const locationQuery = useQuery({ queryKey: ["user-login-locations"], queryFn: usersApi.loginLocations, staleTime: 15_000 });
+  const locationQuery = useQuery({
+    queryKey: ["user-login-locations"],
+    queryFn: usersApi.loginLocations,
+    staleTime: 2_000,
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
   const [createOpen, setCreateOpen] = useState(false);
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
 

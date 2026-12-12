@@ -82,6 +82,13 @@ export function UserLocationsMap({
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const hasAutoFittedRef = useRef(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [selectedUsername, setSelectedUsername] = useState<string | null>(focusedUsername ?? null);
+
+  useEffect(() => {
+    if (focusedUsername !== undefined) {
+      setSelectedUsername(focusedUsername ?? null);
+    }
+  }, [focusedUsername]);
 
   const locatedUsers = useMemo(
     () =>
@@ -94,7 +101,19 @@ export function UserLocationsMap({
     [users],
   );
 
+  const unlocatedUsers = useMemo(
+    () =>
+      users.filter(
+        (u) =>
+          !u.loginLocation ||
+          !Number.isFinite(u.loginLocation.latitude) ||
+          !Number.isFinite(u.loginLocation.longitude),
+      ),
+    [users],
+  );
+
   const fitAllMarkers = useCallback(() => {
+    setSelectedUsername(null);
     const map = mapRef.current;
     if (!map || locatedUsers.length === 0) return;
     const bounds: L.LatLngTuple[] = locatedUsers.map((u) => [
@@ -189,20 +208,42 @@ export function UserLocationsMap({
 
     const bounds: L.LatLngTuple[] = [];
 
+    // Group co-located users so markers on the same office/device don't hide each other
+    const coordGroups = new Map<string, MappedUserLocation[]>();
     for (const user of locatedUsers) {
       const loc = user.loginLocation!;
-      const pos: L.LatLngTuple = [loc.latitude, loc.longitude];
+      const key = `${loc.latitude.toFixed(4)},${loc.longitude.toFixed(4)}`;
+      const list = coordGroups.get(key) ?? [];
+      list.push(user);
+      coordGroups.set(key, list);
+    }
+
+    for (const user of locatedUsers) {
+      const loc = user.loginLocation!;
+      const key = `${loc.latitude.toFixed(4)},${loc.longitude.toFixed(4)}`;
+      const peers = coordGroups.get(key) ?? [user];
+      let lat = loc.latitude;
+      let lng = loc.longitude;
+      if (peers.length > 1) {
+        const idx = peers.findIndex((p) => p.username === user.username);
+        const angle = (2 * Math.PI * idx) / peers.length;
+        const offsetDeg = 0.00028;
+        lat += offsetDeg * Math.sin(angle);
+        lng += offsetDeg * Math.cos(angle);
+      }
+
+      const pos: L.LatLngTuple = [lat, lng];
       bounds.push(pos);
 
       const color = markerColor(user);
       const circleRadius = Math.max(25, Math.min(2500, loc.accuracy_meters || 80));
 
-      L.circle(pos, {
+      L.circle([loc.latitude, loc.longitude], {
         radius: circleRadius,
         color,
         fillColor: color,
-        fillOpacity: 0.16,
-        weight: 1.5,
+        fillOpacity: 0.14,
+        weight: 1.2,
       }).addTo(group);
 
       const marker = L.circleMarker(pos, {
@@ -216,31 +257,36 @@ export function UserLocationsMap({
       marker.bindTooltip(`${user.username} (${user.role})`, {
         direction: "top",
         offset: [0, -8],
+        permanent: isFullscreen || locatedUsers.length <= 12,
       });
 
       const suspBadge = loc.suspicious
         ? '<div style="margin-top:4px;color:#ef4444;font-weight:700;">⚠ Suspicious location change</div>'
         : "";
+      const capturedText = loc.captured_at
+        ? new Date(loc.captured_at).toLocaleString()
+        : "Recent login";
       const popupHtml = `
-        <div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.45;min-width:180px;">
+        <div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.45;min-width:190px;">
           <div style="font-weight:700;">${escapeHtml(user.username)} (${escapeHtml(user.role)})</div>
           <div style="color:#475569;">Dept: ${escapeHtml(user.department)}</div>
           <div style="margin-top:4px;font-family:monospace;font-size:11px;">
             ${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}
           </div>
           <div style="color:#64748b;font-size:11px;">Accuracy: ±${Math.round(loc.accuracy_meters)}m</div>
+          <div style="color:#64748b;font-size:11px;">Updated: ${escapeHtml(capturedText)}</div>
           ${suspBadge}
         </div>
       `;
       marker.bindPopup(popupHtml);
 
-      if (focusedUsername && user.username === focusedUsername) {
+      if (selectedUsername && user.username === selectedUsername) {
         map.setView(pos, 15, { animate: true });
         marker.openPopup();
       }
     }
 
-    if (!focusedUsername && !hasAutoFittedRef.current && bounds.length > 0) {
+    if (!selectedUsername && !hasAutoFittedRef.current && bounds.length > 0) {
       hasAutoFittedRef.current = true;
       if (bounds.length === 1) {
         map.setView(bounds[0], 14, { animate: false });
@@ -248,7 +294,7 @@ export function UserLocationsMap({
         map.fitBounds(bounds, { padding: [52, 52], maxZoom: 15, animate: false });
       }
     }
-  }, [locatedUsers, focusedUsername, isFullscreen]);
+  }, [locatedUsers, selectedUsername, isFullscreen]);
 
   const mapInner = (
     <>
@@ -295,13 +341,42 @@ export function UserLocationsMap({
       <div
         ref={containerRef}
         aria-label="Live user locations map"
-        style={isFullscreen ? { width: "100%", height: "calc(100vh - 96px)" } : undefined}
+        style={isFullscreen ? { width: "100%", height: "calc(100vh - 148px)" } : undefined}
         className={
           isFullscreen
             ? "w-full overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
             : "h-96 w-full overflow-hidden rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)]"
         }
       />
+      {locatedUsers.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="text-[color:var(--color-text-muted)] mr-1">Focus user:</span>
+          {locatedUsers.map((u) => {
+            const active = selectedUsername === u.username;
+            return (
+              <button
+                key={u.username}
+                type="button"
+                onClick={() => setSelectedUsername(u.username)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono transition-colors ${
+                  active
+                    ? "border-[color:var(--color-primary-500)] bg-[color:var(--color-primary-500)]/15 text-[color:var(--color-primary-400)]"
+                    : "border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)] text-[color:var(--color-text-secondary)] hover:border-[color:var(--color-border-accent)]"
+                }`}
+                title={`${u.loginLocation!.latitude.toFixed(4)}, ${u.loginLocation!.longitude.toFixed(4)}`}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: markerColor(u) }} />
+                <span>{u.username}</span>
+              </button>
+            );
+          })}
+          {unlocatedUsers.length > 0 && (
+            <span className="ml-2 text-[color:var(--color-text-muted)]">
+              Awaiting GPS login: {unlocatedUsers.map((u) => u.username).join(", ")}
+            </span>
+          )}
+        </div>
+      )}
       {locatedUsers.length === 0 && (
         <p className="mt-2 text-xs text-[color:var(--color-text-muted)]">
           No users have reported browser coordinates yet. Coordinates appear here automatically as users sign in.
