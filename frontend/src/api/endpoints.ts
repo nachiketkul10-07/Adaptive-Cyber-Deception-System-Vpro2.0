@@ -87,6 +87,35 @@ export const filesApi = {
       text_preview: string | null;
     }>(`/files/${id}/preview`),
   downloadOriginal: (id: number) => apiRequestRaw(`/files/${id}/download`),
+  variants: (id: number) =>
+    apiRequest<{
+      file_id: number;
+      filename: string;
+      modified_count: number;
+      decoy_count: number;
+      variants: {
+        trace_id: string;
+        username: string;
+        response_mode: string;
+        generated_file: string;
+        timestamp: string;
+        status: string;
+        has_cached_artifact: boolean;
+      }[];
+    }>(`/files/${id}/variants`),
+  previewVariant: (id: number, traceId: string) =>
+    apiRequest<{
+      file_id: number;
+      filename: string;
+      trace_id: string;
+      response_mode: string;
+      username: string;
+      timestamp: string;
+      stored_on_disk: boolean;
+      size_bytes: number;
+      is_binary: boolean;
+      text_preview: string | null;
+    }>(`/files/${id}/variants/${encodeURIComponent(traceId)}/preview`),
   delete: (id: number) => apiRequest<{ message: string; file_id: number }>(`/files/${id}`, { method: "DELETE" }),
 };
 

@@ -78,6 +78,8 @@ export interface ProtectedFile {
   is_protected?: boolean;
   access_scope?: string;
   status?: string;
+  modified_count?: number;
+  decoy_count?: number;
 }
 
 export interface SecurityAlert {

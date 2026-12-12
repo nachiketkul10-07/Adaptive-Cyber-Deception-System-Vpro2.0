@@ -1560,6 +1560,25 @@ def get_files(http_request: Request, current_user: dict = Depends(require_user))
             "suspicious_mode": True,
         }
     files = system_database.get_files() if current_user.get("role") == "ADMIN" else _list_user_files(current_user)
+    if current_user.get("role") == "ADMIN":
+        counts_by_file: dict[str, dict[str, int]] = {}
+        try:
+            for tr in trace_database.get_all_traces():
+                fname = tr.get("original_filename") or ""
+                mode = (tr.get("response_mode") or "").upper()
+                bucket = counts_by_file.setdefault(fname, {"MODIFIED": 0, "DECOY": 0})
+                if mode in bucket:
+                    bucket[mode] += 1
+        except Exception:
+            counts_by_file = {}
+        enriched = []
+        for f in files:
+            item = dict(f)
+            c = counts_by_file.get(item["filename"], {"MODIFIED": 0, "DECOY": 0})
+            item["modified_count"] = c["MODIFIED"]
+            item["decoy_count"] = c["DECOY"]
+            enriched.append(item)
+        files = enriched
     return {
         "count": len(files),
         "files": files,
@@ -1802,6 +1821,110 @@ def download_protected_file_admin(
         raise HTTPException(status_code=404, detail="Uploaded file not found on disk.") from exc
 
     return FileResponse(path=str(file_path), filename=file_path.name)
+
+
+@app.get("/files/{file_id}/variants")
+def list_file_variants_admin(
+    file_id: int,
+    current_user: dict = Depends(require_admin),
+):
+    resource = system_database.get_file_by_id(file_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    filename = resource["filename"]
+    variants = []
+    modified_count = 0
+    decoy_count = 0
+    for tr in trace_database.get_all_traces():
+        if tr.get("original_filename") != filename:
+            continue
+        mode = (tr.get("response_mode") or "").upper()
+        if mode == "MODIFIED":
+            modified_count += 1
+        elif mode == "DECOY":
+            decoy_count += 1
+        cache_key = tr.get("cache_key")
+        cached_exists = False
+        if cache_key:
+            try:
+                cached_exists = deception_engine.cached_decoy_path(cache_key).is_file()
+            except Exception:
+                cached_exists = False
+        variants.append({
+            "trace_id": tr.get("trace_id"),
+            "username": tr.get("username"),
+            "response_mode": mode,
+            "generated_file": tr.get("generated_filename"),
+            "timestamp": tr.get("created_at"),
+            "status": tr.get("status") or "ACTIVE",
+            "has_cached_artifact": cached_exists,
+        })
+    return {
+        "file_id": file_id,
+        "filename": filename,
+        "modified_count": modified_count,
+        "decoy_count": decoy_count,
+        "variants": variants,
+    }
+
+
+@app.get("/files/{file_id}/variants/{trace_id}/preview")
+def preview_file_variant_admin(
+    file_id: int,
+    trace_id: str,
+    current_user: dict = Depends(require_admin),
+):
+    resource = system_database.get_file_by_id(file_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    tr = trace_database.find_trace(trace_id)
+    if tr is None or tr.get("original_filename") != resource["filename"]:
+        raise HTTPException(status_code=404, detail="Variant trace record not found.")
+
+    mode = (tr.get("response_mode") or "MODIFIED").upper()
+    cache_key = tr.get("cache_key")
+    stored_on_disk = False
+    raw = None
+    ext = Path(resource["filename"]).suffix.lstrip(".").lower()
+
+    if cache_key:
+        try:
+            cached_path = deception_engine.cached_decoy_path(cache_key)
+            if cached_path.is_file():
+                raw = cached_path.read_bytes()
+                stored_on_disk = True
+        except Exception:
+            raw = None
+
+    if raw is None:
+        try:
+            orig_path = Path(interceptor.validate_file(resource["filename"]))
+            if mode == "DECOY":
+                gen_path, _ = deception_engine.generate_decoy(str(orig_path))
+            else:
+                gen_path, _ = deception_engine.generate_modified_file(str(orig_path))
+            try:
+                raw = Path(gen_path).read_bytes()
+            finally:
+                Path(gen_path).unlink(missing_ok=True)
+        except Exception as exc:
+            raise HTTPException(status_code=404, detail="Original file unavailable for variant preview.") from exc
+
+    text_exts = {"txt", "csv", "json", "log", "md", "yaml", "yml", "env", "py", "sql", "xml", "html", "ini", "conf"}
+    is_binary = ext not in text_exts
+    text_preview = None if is_binary else raw[:65536].decode("utf-8", errors="replace")
+    return {
+        "file_id": file_id,
+        "filename": resource["filename"],
+        "trace_id": trace_id,
+        "response_mode": mode,
+        "username": tr.get("username"),
+        "timestamp": tr.get("created_at"),
+        "stored_on_disk": stored_on_disk,
+        "size_bytes": len(raw),
+        "is_binary": is_binary,
+        "text_preview": text_preview,
+    }
 
 
 @app.delete("/files/{file_id}")

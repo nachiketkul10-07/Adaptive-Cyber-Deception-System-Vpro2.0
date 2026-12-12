@@ -538,3 +538,57 @@ def test_admin_can_preview_download_and_delete_uploaded_file(admin_context):
     assert del_resp.status_code == 200, del_resp.text
     assert system_database.get_file_by_id(file_id) is None
     assert not disk_path.exists()
+
+
+def test_admin_can_list_and_preview_file_variants(admin_context):
+    import base64
+    admin_client, _, _, admin_headers = admin_context
+    user_client, _, username, _, user_headers = _create_logged_in_user()
+
+    filename = f"variants_check_{uuid.uuid4().hex[:6]}.txt"
+    payload = b"Name: Jane Doe\nSalary: $125,000\n"
+    up_resp = admin_client.post(
+        "/files/upload",
+        json={
+            "filename": filename,
+            "content_base64": base64.b64encode(payload).decode("ascii"),
+            "owner_department": "Finance",
+            "sensitivity": 0.90,
+            "file_type": "txt",
+            "access_scope": "ALL",
+        },
+        headers=admin_headers,
+    )
+    assert up_resp.status_code == 200
+    file_id = system_database.get_file_by_filename(filename)["id"]
+
+    # Trigger 2 MODIFIED observation responses + 1 DECOY response
+    from datetime import datetime
+    system_database.update_settings({
+        "risk_threshold_moderate": {"value": 0.20, "category": "risk"},
+        "risk_threshold_high": {"value": 0.35, "category": "risk"},
+    })
+    trust_engine.trust_database.save_trust(username, 0.05, 0.95, datetime.now().astimezone().isoformat())
+
+    for _ in range(3):
+        r = user_client.post("/files/access", json={"filename": filename}, headers=user_headers)
+        assert r.status_code == 200
+
+    # Admin /files includes modified_count and decoy_count
+    files_list = admin_client.get("/files").json()["files"]
+    item = next(f for f in files_list if f["id"] == file_id)
+    assert item["modified_count"] >= 2
+    assert item["decoy_count"] >= 1
+
+    # Admin /files/{id}/variants lists them and /preview returns content
+    var_resp = admin_client.get(f"/files/{file_id}/variants")
+    assert var_resp.status_code == 200
+    var_body = var_resp.json()
+    assert var_body["modified_count"] >= 2
+    assert var_body["decoy_count"] >= 1
+    first_trace_id = var_body["variants"][0]["trace_id"]
+
+    prev_resp = admin_client.get(f"/files/{file_id}/variants/{first_trace_id}/preview")
+    assert prev_resp.status_code == 200
+    assert prev_resp.json()["trace_id"] == first_trace_id
+    assert prev_resp.json()["text_preview"] is not None

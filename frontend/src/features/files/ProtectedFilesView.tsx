@@ -53,6 +53,66 @@ export function ProtectedFilesView() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProtectedFile | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [variantsModal, setVariantsModal] = useState<{
+    file_id: number;
+    filename: string;
+    modified_count: number;
+    decoy_count: number;
+    variants: {
+      trace_id: string;
+      username: string;
+      response_mode: string;
+      generated_file: string;
+      timestamp: string;
+      status: string;
+      has_cached_artifact: boolean;
+    }[];
+  } | null>(null);
+  const [variantsLoading, setVariantsLoading] = useState(false);
+  const [variantsError, setVariantsError] = useState<string | null>(null);
+  const [variantPreview, setVariantPreview] = useState<{
+    trace_id: string;
+    response_mode: string;
+    stored_on_disk: boolean;
+    size_bytes: number;
+    is_binary: boolean;
+    text_preview: string | null;
+  } | null>(null);
+  const [variantPreviewLoading, setVariantPreviewLoading] = useState(false);
+
+  async function handleOpenVariants(file: ProtectedFile) {
+    setVariantsError(null);
+    setVariantPreview(null);
+    setVariantsLoading(true);
+    setVariantsModal({
+      file_id: file.id,
+      filename: file.filename,
+      modified_count: file.modified_count ?? 0,
+      decoy_count: file.decoy_count ?? 0,
+      variants: [],
+    });
+    try {
+      const res = await filesApi.variants(file.id);
+      setVariantsModal(res);
+    } catch (err) {
+      setVariantsError(err instanceof ApiError ? err.message : "Could not load generated variants.");
+    } finally {
+      setVariantsLoading(false);
+    }
+  }
+
+  async function handlePreviewVariant(fileId: number, traceId: string) {
+    setVariantsError(null);
+    setVariantPreviewLoading(true);
+    try {
+      const res = await filesApi.previewVariant(fileId, traceId);
+      setVariantPreview(res);
+    } catch (err) {
+      setVariantsError(err instanceof ApiError ? err.message : "Could not preview variant.");
+    } finally {
+      setVariantPreviewLoading(false);
+    }
+  }
 
   async function handleViewFile(file: ProtectedFile) {
     setPreviewError(null);
@@ -114,6 +174,22 @@ export function ProtectedFilesView() {
     { key: "department", header: "Owner Department", render: (r) => <span className="font-medium text-[color:var(--color-text-secondary)]">{r.owner_department}</span> },
     { key: "scope", header: "Access Scope", render: (r) => <Chip>{r.access_scope ?? "ALL"}</Chip> },
     { key: "sensitivity", header: "Sensitivity Score", render: (r) => <SensitivityBadge score={r.sensitivity} /> },
+    {
+      key: "variants",
+      header: "Generated Variants",
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => void handleOpenVariants(r)}
+          className="flex flex-wrap items-center gap-1.5 rounded-md border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)] px-2 py-1 text-[11px] font-mono hover:border-[color:var(--color-border-accent)] hover:bg-[color:var(--color-surface-2)]"
+          title="View generated modified and decoy files"
+        >
+          <span className="text-amber-400">Modified: {r.modified_count ?? 0}</span>
+          <span className="text-[color:var(--color-text-muted)]">·</span>
+          <span className="text-rose-400">Decoy: {r.decoy_count ?? 0}</span>
+        </button>
+      ),
+    },
     {
       key: "actions",
       header: "Actions",
@@ -259,6 +335,103 @@ export function ProtectedFilesView() {
               <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-[color:var(--color-border-subtle)] bg-black/40 p-3 font-mono text-[11px] text-[color:var(--color-text-primary)]">
                 {previewFile.text_preview || "(Empty file)"}
               </pre>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={variantsModal !== null}
+        onClose={() => {
+          setVariantsModal(null);
+          setVariantPreview(null);
+        }}
+        title={variantsModal ? `Generated Variants: ${variantsModal.filename}` : "Generated Variants"}
+        footer={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setVariantsModal(null);
+              setVariantPreview(null);
+            }}
+          >
+            Close
+          </Button>
+        }
+      >
+        {variantsModal && (
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface-1)] p-3 font-mono">
+              <span className="text-amber-400 font-semibold">Modified Created: {variantsModal.modified_count}</span>
+              <span className="text-[color:var(--color-text-muted)]">|</span>
+              <span className="text-rose-400 font-semibold">Decoys Created: {variantsModal.decoy_count}</span>
+            </div>
+            {variantsError && <p className="text-sm text-[color:var(--color-critical-400)]">{variantsError}</p>}
+            {variantsLoading ? (
+              <LoadingState label="Loading generated variants…" />
+            ) : variantsModal.variants.length === 0 ? (
+              <p className="py-4 text-center text-[color:var(--color-text-muted)]">
+                No modified or decoy variants have been generated for this file yet.
+              </p>
+            ) : (
+              <div className="max-h-52 overflow-auto rounded-lg border border-[color:var(--color-border-subtle)]">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-[color:var(--color-surface-1)] text-[color:var(--color-text-muted)]">
+                    <tr>
+                      <th className="px-2.5 py-2">Mode</th>
+                      <th className="px-2.5 py-2">User</th>
+                      <th className="px-2.5 py-2">Trace ID</th>
+                      <th className="px-2.5 py-2">Status</th>
+                      <th className="px-2.5 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[color:var(--color-border-subtle)]">
+                    {variantsModal.variants.map((v) => (
+                      <tr key={v.trace_id} className="hover:bg-[color:var(--color-surface-1)]/60">
+                        <td className="px-2.5 py-1.5 font-mono">
+                          <span className={v.response_mode === "DECOY" ? "text-rose-400 font-semibold" : "text-amber-400 font-semibold"}>
+                            {v.response_mode}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-1.5">{v.username}</td>
+                        <td className="px-2.5 py-1.5 font-mono text-[10px]">{v.trace_id}</td>
+                        <td className="px-2.5 py-1.5">{v.status}</td>
+                        <td className="px-2.5 py-1.5 text-right">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={variantPreviewLoading}
+                            onClick={() => void handlePreviewVariant(variantsModal.file_id, v.trace_id)}
+                          >
+                            <Eye size={12} /> View
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {variantPreviewLoading && <LoadingState label="Loading variant content…" />}
+            {variantPreview && !variantPreviewLoading && (
+              <div className="space-y-1.5 rounded-lg border border-[color:var(--color-border-accent)] bg-[color:var(--color-surface-1)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <span>
+                    {variantPreview.response_mode} · {variantPreview.trace_id}
+                  </span>
+                  <span className="text-[color:var(--color-text-muted)]">
+                    {variantPreview.stored_on_disk ? "Cached Decoy Artifact" : "Generated Variant Preview"} ({variantPreview.size_bytes.toLocaleString()} bytes)
+                  </span>
+                </div>
+                {variantPreview.is_binary ? (
+                  <p className="text-[color:var(--color-text-muted)]">Binary variant generated ({variantPreview.size_bytes} bytes).</p>
+                ) : (
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-2.5 font-mono text-[11px] text-teal-200">
+                    {variantPreview.text_preview || "(Empty)"}
+                  </pre>
+                )}
+              </div>
             )}
           </div>
         )}
