@@ -17,6 +17,8 @@ const SCENARIO_PRESETS = [
   { id: "mandatory_location_blocked", label: "7. Location Gate", tag: "LOGIN" },
   { id: "cross_dept_timer_trace", label: "8. Approval Timer → Trace", tag: "MODIFIED" },
   { id: "same_dept_behavioral_geo", label: "9. Same-Dept Geo & Hours", tag: "DECOY" },
+  { id: "decoy_observation_buffer", label: "10. Observation Buffer 2+1", tag: "DECOY" },
+  { id: "adaptive_access_and_unsandbox", label: "11. Adaptive & Un-sandbox", tag: "WATCH" },
 ] as const;
 
 const STATUS_COLORS: Record<SimulationStage["status"], string> = {

@@ -461,6 +461,87 @@ def run_live_simulation(scenario_id: str = "ALL") -> dict[str, Any]:
             "summary": "Even within the same department, OpenStreetMap location drift, off-hours timing, high request count, and a new machine trigger adaptive deception.",
         })
 
+        # 10. 2-Request MEDIUM Observation Buffer -> 3rd Request DECOY & Sandbox
+        obs_mod_path, _ = deception_engine.generate_modified_file(str(keys_file))
+        scenarios.append({
+            "id": "decoy_observation_buffer",
+            "title": "2-Request Observation Buffer → DECOY & Sandbox",
+            "subtitle": "First 2 DECOY-level requests serve MODIFIED to observe attacker; 3rd triggers DECOY + SANDBOXED",
+            "category": "DECOY",
+            "user_context": {
+                "username": "vikram.rao",
+                "role": "USER",
+                "department": "Engineering",
+                "device": "unknown-linux-vm",
+                "location": "Remote-Proxy (19.0760, 72.8777)",
+                "target_file": "prod_api_keys.txt",
+                "file_sensitivity": 0.95,
+            },
+            "stages": [
+                _build_stage("Auth & Geo", "WARN", "Direct download attempt from unfamiliar device"),
+                _build_stage("Static RBAC", "PASS", "Authorized scope; observation counter = 0/2"),
+                _build_stage("Feature & IF", "BLOCK", "Attempts 1 & 2 qualify for DECOY (risk 0.89)"),
+                _build_stage("Risk & Trust", "WARN", "DECOY_OBSERVATION_BUFFER: 1/2 & 2/2 served as MODIFIED"),
+                _build_stage("Policy Engine", "TRAP", "Attempt 3/3: DECOY served & decoy_observation_count reset"),
+                _build_stage("Containment", "TRAP", "User moved to SANDBOXED; live logs & variant counts updated"),
+            ],
+            "metrics": {
+                "raw_risk": 0.86,
+                "anomaly_score": 0.91,
+                "trust_score": 0.38,
+                "effective_risk": 0.89,
+                "unblock_multiplier": 1.0,
+                "decision": "DECOY",
+            },
+            "preview": (
+                "Attempt 1 -> MODIFIED (decoy_observation_count = 1, state = NORMAL)\n"
+                "Attempt 2 -> MODIFIED (decoy_observation_count = 2, state = NORMAL)\n"
+                "Attempt 3 -> DECOY + SANDBOXED\n\n"
+                + Path(obs_mod_path).read_text(encoding="utf-8", errors="replace").strip()
+            ),
+            "summary": "Lets ADCS observe two additional downloads in realistic MODIFIED mode before triggering DECOY and sandboxing on the 3rd attempt.",
+        })
+
+        # 11. Adaptive Employee Access & Admin Un-sandbox Lifecycle
+        scenarios.append({
+            "id": "adaptive_access_and_unsandbox",
+            "title": "Adaptive Access & Admin Un-sandbox",
+            "subtitle": "Direct download when NORMAL; per-file approval requests when suspicious; restored via Admin Un-sandbox",
+            "category": "UNBLOCK_WATCH",
+            "user_context": {
+                "username": "neha.sharma",
+                "role": "USER",
+                "department": "Finance",
+                "device": "fin-laptop-02",
+                "location": "HQ-Mumbai (19.0760, 72.8777)",
+                "target_file": "q4_payroll_summary.txt",
+                "file_sensitivity": 0.65,
+                "unblock_safety_score": 0.90,
+            },
+            "stages": [
+                _build_stage("Auth & Geo", "PASS", "Normal employee: direct download enabled for Finance + ALL"),
+                _build_stage("Static RBAC", "WARN", "Flagged SANDBOXED -> suspicious_mode=True enforced"),
+                _build_stage("Feature & IF", "WARN", "Direct /files/access blocked (403); must use Request Access"),
+                _build_stage("Risk & Trust", "PASS", "Admin verifies incident -> POST /users/{id}/unsandbox"),
+                _build_stage("Policy Engine", "PASS", "Containment -> NORMAL; trust restored to 0.85 (0.90 safety)"),
+                _build_stage("Containment", "PASS", "Direct download restored; live Audit & Access Logs auto-sync"),
+            ],
+            "metrics": {
+                "raw_risk": 0.22,
+                "anomaly_score": 0.18,
+                "trust_score": 0.85,
+                "effective_risk": 0.17,
+                "unblock_multiplier": 1.04,
+                "decision": "ORIGINAL",
+            },
+            "preview": (
+                "State 1 (Normal): GET /files -> suspicious_mode=false -> Direct Download\n"
+                "State 2 (Suspicious/Sandboxed): suspicious_mode=true -> Request Access + Timer\n"
+                "State 3 (Admin Un-sandbox): VERIFIED_FALSE_POSITIVE -> NORMAL + Direct Download"
+            ),
+            "summary": "Non-suspicious employees download own-department files directly; suspicious accounts switch to per-file approval requests until released by Admin Un-sandbox.",
+        })
+
         if scenario_id != "ALL":
             filtered = [s for s in scenarios if s["id"] == scenario_id]
             if not filtered:
