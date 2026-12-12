@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download, Eye, FileLock2, FilePlus2, Play, Trash2 } from "lucide-react";
+import { Download, Eye, FileLock2, FilePlus2, Trash2 } from "lucide-react";
 import { filesApi } from "@/api/endpoints";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
@@ -10,7 +10,6 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useDeleteFile, useFiles, sensitivityLabel } from "@/features/files/useFiles";
 import { RegisterFileDialog } from "@/features/files/RegisterFileDialog";
-import { ProjectSimulationModal } from "@/features/demo/ProjectSimulationModal";
 import { downloadBlob } from "@/lib/download";
 import { useClientTable } from "@/lib/useClientTable";
 import { ApiError } from "@/lib/apiError";
@@ -36,7 +35,6 @@ export function ProtectedFilesView() {
   const { data, isLoading, isError, error, refetch } = useFiles();
   const deleteFile = useDeleteFile();
   const [registerOpen, setRegisterOpen] = useState(false);
-  const [demoOpen, setDemoOpen] = useState(false);
   const [sensitivityFilter, setSensitivityFilter] = useState<string>("ALL");
   const [previewFile, setPreviewFile] = useState<{
     file_id: number;
@@ -238,9 +236,6 @@ export function ProtectedFilesView() {
           <p className="text-xs text-[color:var(--color-text-muted)] mt-1">Repository of protected files and deception policy rules.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setDemoOpen(true)} className="gap-2">
-            <Play size={15} /> Run Simulation
-          </Button>
           <Button size="sm" onClick={() => setRegisterOpen(true)} className="gap-2 shadow-[var(--shadow-glow-primary)]">
             <FilePlus2 size={15} /> Upload / Register File
           </Button>
@@ -293,7 +288,6 @@ export function ProtectedFilesView() {
       </Card>
 
       <RegisterFileDialog open={registerOpen} onClose={() => setRegisterOpen(false)} />
-      {demoOpen && <ProjectSimulationModal open={demoOpen} onClose={() => setDemoOpen(false)} />}
 
       <Modal
         open={previewFile !== null}
